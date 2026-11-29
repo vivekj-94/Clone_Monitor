@@ -2788,6 +2788,11 @@ describe('crawlable corpus generator', () => {
         const layers = (target.searchParams.get('layers') ?? '').split(',').filter(Boolean);
         for (const layer of expectedLayers) assert.ok(layers.includes(layer), `/${route}/ CTA missing ${layer}`);
         for (const layer of layers) assert.ok(knownLayers.has(layer), `/${route}/ CTA names unknown layer ${layer}`);
+        assert.equal(target.searchParams.get('wm_content_source'), `worldmonitor-${route}`, `/${route}/ CTA must carry content source`);
+        assert.equal(target.searchParams.get('wm_content_medium'), 'owned-content', `/${route}/ CTA must carry content medium`);
+        assert.equal(target.searchParams.get('wm_content_campaign'), `${route}-hub`, `/${route}/ CTA must carry content campaign`);
+        assert.equal(target.searchParams.get('wm_content_destination'), 'dashboard', `/${route}/ CTA must carry content destination`);
+        assert.equal(target.searchParams.get('wm_content_placement'), 'hub-cta-dashboard', `/${route}/ CTA must carry content placement`);
         assert.ok(
           hub.querySelector(`a[href="/use-cases/${useCase}/"]`),
           `/${route}/ must link /use-cases/${useCase}/`,
@@ -5247,6 +5252,13 @@ describe('crawlable corpus generator', () => {
           );
         }
         const crisesLd = jsonLdObjects(crisesIndex);
+        const collectionPage = crisesLd.find((entry) => entry['@type'] === 'CollectionPage');
+        assert.match(collectionPage.dateModified ?? '', /^\d{4}-\d{2}-\d{2}$/, 'crises hub CollectionPage must include dateModified');
+        assert.match(crisesIndex, /data-active-wars-live-summary/);
+        assert.ok(
+          crisesIndex.indexOf('data-dashboard-link') < crisesIndex.indexOf('data-active-wars>'),
+          'crises hub dashboard CTA must render above the UCDP war table',
+        );
         const warsFaq = crisesLd.find((entry) => entry['@type'] === 'FAQPage');
         assert.equal(warsFaq.mainEntity[0].name, 'What wars are happening right now?');
         assert.match(warsFaq.mainEntity[0].acceptedAnswer.text, new RegExp(`^In ${wars.monthLabel}, .* ${wars.countryCount} countries recorded at least 25 deaths`));

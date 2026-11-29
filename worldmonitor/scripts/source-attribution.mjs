@@ -1378,6 +1378,9 @@ const EXCLUDED_HOSTS = new Set([
   'searchadvisor.naver.com',
   'www.bing.com',
   'ssl.bing.com',
+  // DataForSEO Labs measures our own Google AI Overview citations for weekly
+  // SEO reporting (scripts/seo-aio-collect.mjs); not an ingested product dataset.
+  'api.dataforseo.com',
   // Search Console reports our own property back to us. The OAuth token
   // endpoint and the scope namespace are control surfaces on the way to it.
   // None of them is an ingested upstream dataset, so they belong with the
@@ -1541,6 +1544,10 @@ function walkSourceFiles(rootDir) {
     }
   };
   for (const root of SOURCE_ROOTS) visit(root);
+  // Shared modules outside SOURCE_ROOTS that construct outbound URLs.
+  for (const path of ['shared/country-coverage-rules.ts']) {
+    if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
+  }
   // The feed catalog is data under shared/, outside the code roots.
   for (const path of FEED_DECLARATION_FILES) {
     if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
