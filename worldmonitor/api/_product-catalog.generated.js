@@ -27,7 +27,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "selfServe": false,
       "dashboardAiCallsPerDay": 0,
       "travelRiskAssessment": false,
-      "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Basic map view, 3 dashboard tabs, Open source: self-host it free with your own AI keys"
+      "description": "Core dashboard panels, Global news feed, Earthquake & weather alerts, Every map layer except Resilience, 3 dashboard tabs, Open source: self-host it free with your own AI keys"
     },
     {
       "planKey": "pro_monthly",
@@ -176,14 +176,14 @@ export const PUBLIC_PRODUCT_FACTS = {
   ],
   "heroProofStats": {
     "mapLayers": 60,
-    "feeds": 964,
-    "providers": 1365,
+    "feeds": 974,
+    "providers": 1364,
     "alertOrigins": 5
   },
   "depthProofStats": {
     "mapLayers": 60,
-    "feeds": 964,
-    "providers": 1365,
+    "feeds": 974,
+    "providers": 1364,
     "alertOrigins": 5,
     "chokepoints": 13,
     "instabilityCountries": 31,
@@ -194,7 +194,7 @@ export const PUBLIC_PRODUCT_FACTS = {
     "hotspots": 29,
     "stockExchanges": 29,
     "mcpTools": 100,
-    "commands": 626,
+    "commands": 627,
     "languages": 28
   },
   "resilienceCoverage": {
@@ -260,7 +260,7 @@ export const TIER_CONFIG = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
+      "Every map layer except Resilience",
       "3 dashboard tabs",
       "Open source: self-host it free with your own AI keys"
     ],

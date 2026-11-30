@@ -96,11 +96,18 @@ import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
+import { isNonEventAlertHeadline } from '../../../../shared/non-event-alert.js';
 import { deriveCoreStoryPhase } from '../../../../shared/story-phase.js';
 import { buildTickerDictionary, extractTickers } from '../../../../shared/ticker-extract.js';
 import stocksData from '../../../../shared/stocks.json';
 import { buildClassifyCacheKey, isValidClassifyHit } from '../../intelligence/v1/_shared';
-import { declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import { SOURCE_TIERS, declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import countryNewsOptIns from '../../../../shared/country-news-opt-ins.json';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../../../../shared/country-opt-in-alert-cap.js';
 import {
   getSourcePropagandaRisk,
   hasReviewedPropagandaRisk,
@@ -860,6 +867,12 @@ function entityCorroborationScore(count: number | undefined): number {
   return Math.min(Math.max(finite, 0), 5) * ENTITY_CORROBORATION_SCORE_PER_SOURCE;
 }
 
+const LOCAL_OPT_IN_SOURCES = createLocalOptInSourceSet(
+  SOURCE_TIERS,
+  countryNewsOptIns as readonly string[],
+  publisherFamilyFor,
+);
+
 export function computeImportanceScore(
   level: ThreatLevel,
   source: string,
@@ -867,10 +880,10 @@ export function computeImportanceScore(
   publishedAt: number,
   context: ImportanceScoreContext = {},
 ): number {
-  const tier = getSourceTier(source);
+  const tier = effectiveImportanceTier(getSourceTier(source), source, corroborationCount, LOCAL_OPT_IN_SOURCES);
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     SEVERITY_SCORES[level] * SCORE_WEIGHTS.severity +
@@ -878,11 +891,12 @@ export function computeImportanceScore(
     corroborationScore * SCORE_WEIGHTS.corroboration +
     recencyScore * SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     diplomacyFlashpointBoost(context.title) +
     entityCorroborationScore(context.entityCorroborationCount),
   );
+  return capUncorroboratedLocalOptInScore(total, source, corroborationCount, LOCAL_OPT_IN_SOURCES);
 }
 
 function createTimeoutLinkedController(parentSignal: AbortSignal): {
@@ -1465,12 +1479,13 @@ function extractFirstDateTag(block: string, isAtom: boolean, lower = asciiLower(
   return '';
 }
 
-/** Epoch ms of a feed date that parses and is not in the future, else null. */
+/** Epoch ms of a feed date that parses and is not beyond future tolerance, clamped to now. */
 function usableFeedDateMs(raw: string): number | null {
   if (!raw) return null;
   const ms = new Date(normalizeFeedDateZone(raw)).getTime();
-  if (Number.isNaN(ms) || ms > Date.now() + FUTURE_DATE_TOLERANCE_MS) return null;
-  return ms;
+  const now = Date.now();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) return null;
+  return Math.min(ms, now);
 }
 
 /**
@@ -3109,7 +3124,12 @@ export function alertPoolItems(servable: readonly ParsedItem[], served: readonly
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
   return [...servable]
-    .filter(item => inLanguage(item) && item.publishedAt >= now - ALERT_POOL_WINDOW_MS)
+    .filter(item => inLanguage(item)
+      && item.publishedAt >= now - ALERT_POOL_WINDOW_MS
+      && !item.isOpinion
+      && !item.isFeelGood
+      && !item.isEphemeralLiveCoverage
+      && !isNonEventAlertHeadline(item.title, item.link))
     .sort((a, b) => b.publishedAt - a.publishedAt)
     .filter(item => !taken.has(item.title) && taken.add(item.title))
     .slice(0, ALERT_POOL_MAX_ITEMS)

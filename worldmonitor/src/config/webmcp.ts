@@ -9,7 +9,8 @@ import type { SiteVariant } from './variant';
  * while the entitled, visible panel has settled data.
  */
 export const WEBMCP_HOMEPAGE_TOOL_NAMES = [
-  'open_dashboard',
+  'start_dashboard',
+  'update_theme_preference',
   'get_worldmonitor_mcp_endpoint',
   'list_country_scorecards',
   'get_country_scorecard',
@@ -144,7 +145,7 @@ function variantInventory(hasDefaultProcurement: boolean): WebMcpVariantInventor
 }
 
 export const WEBMCP_VARIANT_INVENTORIES = Object.freeze({
-  full: variantInventory(true),
+  full: variantInventory(false),
   tech: variantInventory(true),
   finance: variantInventory(true),
   happy: variantInventory(false),

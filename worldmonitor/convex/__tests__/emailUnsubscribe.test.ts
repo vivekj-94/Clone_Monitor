@@ -208,6 +208,7 @@ describe("/relay/channels", () => {
     expect(await verifyUnsubscribeToken(new URL(email.unsubscribeUrls!.alerts).searchParams.get("t")))
       .toEqual({ userId: USER, list: "alerts" });
     expect(channels.find((c) => c.channelType === "telegram")!.unsubscribeUrls).toBeUndefined();
+
   });
 });
 

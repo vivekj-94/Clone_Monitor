@@ -124,8 +124,6 @@ test('question-headed welcome passages state their own measured figures', { skip
   const whatIs = passageAfter('What is World Monitor?');
   assert.match(whatIs, new RegExp(`${facts.feeds} news and OSINT feeds from ${facts.providers} attributed providers`));
   assert.match(whatIs, new RegExp(`${facts.mapLayers} map layer types`));
-  // Resilience is Pro-locked, so the free-start answer must not promise every counted layer.
-  assert.match(passageAfter('How do I start watching the world map?'), new RegExp(`${facts.mapLayers} map layer types, every one except Resilience free to switch on`));
   assert.match(passageAfter('How do I build on World Monitor from my own stack?'), new RegExp(`${facts.mcpTools} live tools`));
   assert.match(content, new RegExp(`${facts.mcpTools} MCP tools`));
 });
@@ -162,9 +160,8 @@ test('sections state a price or percentage the audit credits', { skip }, () => {
     return tagsToText(content.slice(at).match(/<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '', '');
   };
   assert.match(passageAfter('What is World Monitor?'), /^World Monitor is a free \(\$0\), open-source/);
-  assert.match(passageAfter('How do I start watching the world map?'), /in any browser for \$0, with no account/);
   const build = passageAfter('How do I build on World Monitor from my own stack?');
-  assert.ok(build.includes(`MCP access comes with Pro, from $${copy.proMonthlyPrice}/mo.`), build);
+  assert.ok(build.includes(`A free account gets up to 5 cached MCP calls a day. Pro raises the limit and unlocks live-data tools, from $${copy.proMonthlyPrice}/mo.`), build);
   const gps = passageAfter('GPS jamming zones');
   assert.match(gps, /at least 2% of aircraft/);
   assert.ok(gps.split(/\s+/).length >= 40, `GPS card is under 40 words: ${gps}`);
@@ -421,6 +418,7 @@ test('built welcome root hides no SSR content and links every primary reference 
     '/tools/',
     '/blog/',
     '/docs/documentation',
+    '/docs/mcp-tools-reference',
     '/pro#pricing',
     'https://github.com/koala73/worldmonitor',
   ]) {
@@ -648,5 +646,22 @@ test('built homepage markdown twin states each hero line once', { skip }, () => 
   for (const line of [sub, whatIsBestFor]) {
     const count = markdown.split('\n').filter((row) => row.trim() === line).length;
     assert.equal(count, 1, `public/pro/home.md must state "${line}" exactly once, found ${count}`);
+  }
+});
+
+// The closing CTA sits directly under the FAQ. A question heading there reads
+// as a stray FAQ entry, and a bare domain in its text is an address nobody can
+// click; the button below it is the way to the dashboard.
+test('closing welcome CTA is a statement with no unlinked address', () => {
+  // Any scheme, www. prefix, or host-shaped token (label.tld), in any case.
+  const ADDRESS = /https?:\/\/|\bwww\.|\b[a-z0-9-]+\.[a-z]{2,}\b/i;
+  for (const sample of ['worldmonitor.app/dashboard', 'WORLDMonitor.APP', 'see example.org', 'https://x']) {
+    assert.match(sample, ADDRESS, `address pattern misses: ${sample}`);
+  }
+  const dir = new URL('../pro-test/src/locales/', import.meta.url);
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
+    const cta = JSON.parse(readFileSync(new URL(file, dir), 'utf8')).welcome.cta;
+    assert.doesNotMatch(cta.title, /[?？؟]\s*$/, `${file}: CTA title is a question: ${cta.title}`);
+    assert.doesNotMatch(cta.subtitle, ADDRESS, `${file}: CTA subtitle names an address: ${cta.subtitle}`);
   }
 });

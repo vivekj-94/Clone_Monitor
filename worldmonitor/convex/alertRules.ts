@@ -23,7 +23,7 @@ import {
   type ResolvedRuleEnabled,
   type RuleSaveResult,
 } from "../shared/alert-rule-shape";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { assertAlertCapabilities, freeAccountCountryUnionCount, loadAlertCapabilities } from "./lib/alertCapabilities";
 import { seedCountriesForRule } from "./lib/alertScopeSeed";
 import { ALERT_CAPABILITY_VIOLATION_CODES } from "../shared/alert-capabilities";
@@ -461,6 +461,7 @@ export const setAlertRulesForUser = internalMutation({
         // setNotificationConfigForUser.
         enabled,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: existing?.digestMode,
         // Judge the union when this call writes the scope AND when it
         // re-enables a row carrying a stored scope: staging disabled variant
         // rows and enabling them without resending `countries` must not
@@ -678,6 +679,7 @@ export const setQuietHoursForUser = internalMutation({
         countriesCount: normalizedCountries.length,
         enabled: ruleEnabled,
         effectiveCountriesCount: normalizedCountries.length,
+        effectiveDigestMode: existing?.digestMode,
       }, { variant: rest.variant, countries: normalizedCountries });
     }
     const patch = {
@@ -822,6 +824,7 @@ export const setNotificationConfigForUser = internalMutation({
         // ladder does not include. Disables stay allowed.
         enabled: enabled ?? existing?.enabled ?? true,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         // Union also judged on a re-enable without countries — see the sister
         // comment in setAlertRulesForUser (Strix review 7).
       }, normalizedCountries !== undefined || (enabled === true && existing?.enabled === false)
@@ -941,7 +944,7 @@ export const listPaidUserIds = internalQuery({
       .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
     return {
       page: result.page
-        .filter((e) => (mergeEntitlementFeatures(e.planKey, e.features).tier ?? 0) >= 1)
+        .filter((e) => (rowFeatures(e, args.now).tier ?? 0) >= 1)
         .map((e) => e.userId),
       continueCursor: result.continueCursor,
       isDone: result.isDone,

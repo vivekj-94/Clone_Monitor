@@ -137,20 +137,6 @@
       ]
     },
     {
-      "host": "a16z.com",
-      "provider": "a16z.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit a16z.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "abacus.worldmonitor.app",
       "provider": "abacus.worldmonitor.app",
       "kind": "structured",
@@ -2095,7 +2081,7 @@
     },
     {
       "host": "arabianbusiness.com",
-      "provider": "arabianbusiness.com",
+      "provider": "Arabian Business",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -2109,7 +2095,7 @@
     },
     {
       "host": "arabnews.com",
-      "provider": "arabnews.com",
+      "provider": "Arab News",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -2715,7 +2701,7 @@
     },
     {
       "host": "bloomberg.com",
-      "provider": "bloomberg.com",
+      "provider": "Bloomberg",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -3180,7 +3166,7 @@
     },
     {
       "host": "citinewsroom.com",
-      "provider": "citinewsroom.com",
+      "provider": "Citi Newsroom",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -3380,20 +3366,6 @@
       "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
       "attribution": "Credit CNN and link to the original publisher item.",
       "status": "reviewed",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
-      "host": "cnn.gr",
-      "provider": "cnn.gr",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit cnn.gr and link to the original feed publisher.",
-      "status": "terms-review",
       "references": [
         {
           "path": "shared/news-catalog.json"
@@ -3637,7 +3609,7 @@
     },
     {
       "host": "cp24.com",
-      "provider": "cp24.com",
+      "provider": "CP24",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -3758,7 +3730,7 @@
     },
     {
       "host": "ctvnews.ca",
-      "provider": "ctvnews.ca",
+      "provider": "CTV News",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -4557,20 +4529,6 @@
       ]
     },
     {
-      "host": "dhakatribune.com",
-      "provider": "Dhaka Tribune",
-      "kind": "feed",
-      "observed": true,
-      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
-      "attribution": "Credit Dhaka Tribune and link to the original publisher item.",
-      "status": "reviewed",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "dhauru.com",
       "provider": "dhauru.com",
       "kind": "feed",
@@ -5033,20 +4991,6 @@
       ]
     },
     {
-      "host": "eff.org",
-      "provider": "eff.org",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit eff.org and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "efts.sec.gov",
       "provider": "SEC EDGAR Full-Text Search",
       "kind": "structured",
@@ -5057,20 +5001,6 @@
       "references": [
         {
           "path": "server/_shared/sec-edgar.ts"
-        }
-      ]
-    },
-    {
-      "host": "eia.gov",
-      "provider": "eia.gov",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit eia.gov and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -5597,20 +5527,6 @@
       ]
     },
     {
-      "host": "eu-startups.com",
-      "provider": "eu-startups.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit eu-startups.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "euractiv.com",
       "provider": "euractiv.com",
       "kind": "feed",
@@ -6090,6 +6006,20 @@
       ]
     },
     {
+      "host": "feeds.simplecast.com",
+      "provider": "feeds.simplecast.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit feeds.simplecast.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "feeds.skynews.com",
       "provider": "Sky News",
       "kind": "feed",
@@ -6432,20 +6362,6 @@
       "observed": true,
       "license": "Publisher terms apply; verify before redistribution.",
       "attribution": "FrontPage Africa — headlines and publisher links.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
-      "host": "ft.com",
-      "provider": "ft.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit ft.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -6819,20 +6735,6 @@
       ]
     },
     {
-      "host": "gmfus.org",
-      "provider": "gmfus.org",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit gmfus.org and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "gml.noaa.gov",
       "provider": "gml.noaa.gov",
       "kind": "structured",
@@ -7059,7 +6961,7 @@
     },
     {
       "host": "haaretz.com",
-      "provider": "haaretz.com",
+      "provider": "Haaretz",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -7729,20 +7631,6 @@
       ]
     },
     {
-      "host": "iranintl.com",
-      "provider": "iranintl.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit iranintl.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "iseas.edu.sg",
       "provider": "iseas.edu.sg",
       "kind": "feed",
@@ -7791,20 +7679,6 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit islandtimes.org and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
-      "host": "iss.europa.eu",
-      "provider": "iss.europa.eu",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit iss.europa.eu and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -7904,20 +7778,6 @@
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit janes.com and link to the original feed publisher.",
       "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
-      "host": "japantimes.co.jp",
-      "provider": "Japan Times",
-      "kind": "feed",
-      "observed": true,
-      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
-      "attribution": "Credit Japan Times and link to the original publisher item.",
-      "status": "reviewed",
       "references": [
         {
           "path": "shared/news-catalog.json"
@@ -8123,7 +7983,7 @@
     },
     {
       "host": "kathimerini.gr",
-      "provider": "kathimerini.gr",
+      "provider": "Kathimerini",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -8207,7 +8067,7 @@
     },
     {
       "host": "kitco.com",
-      "provider": "kitco.com",
+      "provider": "Kitco",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -8663,6 +8523,20 @@
       ]
     },
     {
+      "host": "lexfridman.com",
+      "provider": "lexfridman.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit lexfridman.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "lexpress.mu",
       "provider": "lexpress.mu",
       "kind": "feed",
@@ -9053,20 +8927,6 @@
       "observed": true,
       "license": "Publisher terms apply; verify before redistribution.",
       "attribution": "Love FM — headlines and publisher links.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
-      "host": "lowyinstitute.org",
-      "provider": "lowyinstitute.org",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit lowyinstitute.org and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -10421,20 +10281,6 @@
       ]
     },
     {
-      "host": "northernminer.com",
-      "provider": "northernminer.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit northernminer.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "noticiasdonorte.publ.cv",
       "provider": "noticiasdonorte.publ.cv",
       "kind": "feed",
@@ -11278,20 +11124,6 @@
       ]
     },
     {
-      "host": "polityka.pl",
-      "provider": "Polityka",
-      "kind": "feed",
-      "observed": true,
-      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
-      "attribution": "Credit Polityka and link to the original publisher item.",
-      "status": "reviewed",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "polymarket.com",
       "provider": "polymarket.com",
       "kind": "structured",
@@ -11374,20 +11206,6 @@
       ]
     },
     {
-      "host": "pravda.com.ua",
-      "provider": "pravda.com.ua",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit pravda.com.ua and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "precios.maga.gob.gt",
       "provider": "precios.maga.gob.gt",
       "kind": "structured",
@@ -11409,20 +11227,6 @@
       "license": "Publisher terms apply; verify before redistribution.",
       "attribution": "Prensa Comunitaria — headlines and publisher links.",
       "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
-      "host": "prnewswire.com",
-      "provider": "PR Newswire",
-      "kind": "feed",
-      "observed": true,
-      "license": "Licensed publisher content; redistribution governed by the World Monitor agreement",
-      "attribution": "Credit PR Newswire and link to the original item.",
-      "status": "reviewed",
       "references": [
         {
           "path": "shared/news-catalog.json"
@@ -11482,20 +11286,6 @@
       "references": [
         {
           "path": "src/config/basemap-styles.ts"
-        }
-      ]
-    },
-    {
-      "host": "protothema.gr",
-      "provider": "protothema.gr",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit protothema.gr and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -12431,20 +12221,6 @@
       ]
     },
     {
-      "host": "rusi.org",
-      "provider": "rusi.org",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit rusi.org and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "sabconetanw.cdn.mangomolo.com",
       "provider": "sabconetanw.cdn.mangomolo.com",
       "kind": "feed",
@@ -12647,20 +12423,6 @@
       "references": [
         {
           "path": "scripts/build-agent-skills-index.mjs"
-        }
-      ]
-    },
-    {
-      "host": "scmp.com",
-      "provider": "scmp.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit scmp.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -13208,20 +12970,6 @@
         },
         {
           "path": "src/components/reservoir-levels-view.ts"
-        }
-      ]
-    },
-    {
-      "host": "slidstvo.info",
-      "provider": "slidstvo.info",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit slidstvo.info and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -14115,20 +13863,6 @@
       ]
     },
     {
-      "host": "techinasia.com",
-      "provider": "techinasia.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit techinasia.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "telegraaf.nl",
       "provider": "telegraaf.nl",
       "kind": "feed",
@@ -14314,20 +14048,6 @@
       ]
     },
     {
-      "host": "theblock.co",
-      "provider": "theblock.co",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit theblock.co and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "thebruneian.news",
       "provider": "thebruneian.news",
       "kind": "feed",
@@ -14496,20 +14216,6 @@
       ]
     },
     {
-      "host": "theinformation.com",
-      "provider": "theinformation.com",
-      "kind": "feed",
-      "observed": true,
-      "license": "Provider terms for this feed publisher; verify before redistribution",
-      "attribution": "Credit theinformation.com and link to the original feed publisher.",
-      "status": "terms-review",
-      "references": [
-        {
-          "path": "shared/news-catalog.json"
-        }
-      ]
-    },
-    {
       "host": "theins.ru",
       "provider": "theins.ru",
       "kind": "feed",
@@ -14539,7 +14245,7 @@
     },
     {
       "host": "thejakartapost.com",
-      "provider": "thejakartapost.com",
+      "provider": "Jakarta Post",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
@@ -16607,6 +16313,34 @@
       "status": "excluded"
     },
     {
+      "host": "www.arabianbusiness.com",
+      "provider": "Arabian Business",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.arabianbusiness.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.arabnews.com",
+      "provider": "Arab News",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.arabnews.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.aripaev.ee",
       "provider": "www.aripaev.ee",
       "kind": "feed",
@@ -16772,7 +16506,7 @@
     {
       "host": "www.bankofengland.co.uk",
       "provider": "www.bankofengland.co.uk",
-      "kind": "structured",
+      "kind": "feed+structured",
       "observed": true,
       "license": "Provider terms for this upstream API/dataset; verify before redistribution",
       "attribution": "Credit www.bankofengland.co.uk and link to the original upstream API/dataset.",
@@ -16780,6 +16514,9 @@
       "references": [
         {
           "path": "scripts/seed-yield-curve-gb.mjs"
+        },
+        {
+          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -16891,16 +16628,47 @@
       ]
     },
     {
-      "host": "www.bloomberg.com",
-      "provider": "www.bloomberg.com",
+      "host": "www.bis.org",
+      "provider": "www.bis.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: live-video playback transport; channel/provider terms apply separately",
-      "attribution": "Excluded from the external-provider count: presentation-only HLS stream, not an ingested dataset.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.bis.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.bloomberg.com",
+      "provider": "Bloomberg",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.bloomberg.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        },
+        {
           "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.boj.or.jp",
+      "provider": "www.boj.or.jp",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.boj.or.jp and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -17258,6 +17026,20 @@
       ]
     },
     {
+      "host": "www.citinewsroom.com",
+      "provider": "Citi Newsroom",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.citinewsroom.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.clarin.com",
       "provider": "www.clarin.com",
       "kind": "feed",
@@ -17345,10 +17127,15 @@
       "host": "www.cnn.gr",
       "provider": "www.cnn.gr",
       "kind": "feed",
-      "observed": false,
+      "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.cnn.gr and link to the original feed publisher.",
-      "status": "excluded"
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
     },
     {
       "host": "www.cnnchile.com",
@@ -17447,6 +17234,20 @@
       ]
     },
     {
+      "host": "www.cp24.com",
+      "provider": "CP24",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.cp24.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.crisisgroup.org",
       "provider": "www.crisisgroup.org",
       "kind": "feed",
@@ -17467,6 +17268,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.csis.org and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.ctvnews.ca",
+      "provider": "CTV News",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ctvnews.ca and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -17727,6 +17542,20 @@
       ]
     },
     {
+      "host": "www.dhakatribune.com",
+      "provider": "Dhaka Tribune",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Dhaka Tribune and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.diariandorra.ad",
       "provider": "www.diariandorra.ad",
       "kind": "feed",
@@ -17897,7 +17726,7 @@
     {
       "host": "www.ecb.europa.eu",
       "provider": "www.ecb.europa.eu",
-      "kind": "structured",
+      "kind": "feed+structured",
       "observed": true,
       "license": "Provider terms for this upstream API/dataset; verify before redistribution",
       "attribution": "Credit www.ecb.europa.eu and link to the original upstream API/dataset.",
@@ -17905,6 +17734,9 @@
       "references": [
         {
           "path": "scripts/seed-economic-calendar.mjs"
+        },
+        {
+          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -17936,6 +17768,20 @@
       "references": [
         {
           "path": "scripts/lib/food-prices-fetch.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.eff.org",
+      "provider": "www.eff.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.eff.org and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
         }
       ]
     },
@@ -18628,6 +18474,20 @@
       ]
     },
     {
+      "host": "www.gmfus.org",
+      "provider": "www.gmfus.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.gmfus.org and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.goldseek.com",
       "provider": "www.goldseek.com",
       "kind": "feed",
@@ -18809,6 +18669,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.gulf-times.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.haaretz.com",
+      "provider": "Haaretz",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.haaretz.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -19198,6 +19072,20 @@
       ]
     },
     {
+      "host": "www.iranintl.com",
+      "provider": "www.iranintl.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.iranintl.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.irishtimes.com",
       "provider": "www.irishtimes.com",
       "kind": "feed",
@@ -19218,6 +19106,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.irrawaddy.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.iss.europa.eu",
+      "provider": "www.iss.europa.eu",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.iss.europa.eu and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -19275,6 +19177,20 @@
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.jamaicaobserver.com and link to the original feed publisher.",
       "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.japantimes.co.jp",
+      "provider": "Japan Times",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Japan Times and link to the original publisher item.",
+      "status": "reviewed",
       "references": [
         {
           "path": "shared/news-catalog.json"
@@ -19386,12 +19302,40 @@
       ]
     },
     {
+      "host": "www.kathimerini.gr",
+      "provider": "Kathimerini",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kathimerini.gr and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.khaleejtimes.com",
       "provider": "www.khaleejtimes.com",
       "kind": "feed",
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.khaleejtimes.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.kitco.com",
+      "provider": "Kitco",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kitco.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -19794,6 +19738,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.livescience.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.lowyinstitute.org",
+      "provider": "www.lowyinstitute.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.lowyinstitute.org and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -20648,6 +20606,20 @@
       ]
     },
     {
+      "host": "www.osinergmin.gob.pe",
+      "provider": "www.osinergmin.gob.pe",
+      "kind": "structured",
+      "observed": true,
+      "license": "Unconfirmed (no licence stated on the SCOP daily price register CSV; checked 2026-11-30)",
+      "attribution": "Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/shared/regional-energy-feeds.json"
+        }
+      ]
+    },
+    {
       "host": "www.oslobodjenje.ba",
       "provider": "www.oslobodjenje.ba",
       "kind": "feed",
@@ -20763,6 +20735,20 @@
       ]
     },
     {
+      "host": "www.polityka.pl",
+      "provider": "Polityka",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit Polityka and link to the original publisher item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.polsatnews.pl",
       "provider": "www.polsatnews.pl",
       "kind": "feed",
@@ -20811,6 +20797,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.postimees.ee and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.pravda.com.ua",
+      "provider": "www.pravda.com.ua",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.pravda.com.ua and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -20875,6 +20875,20 @@
       ]
     },
     {
+      "host": "www.prnewswire.com",
+      "provider": "PR Newswire",
+      "kind": "feed",
+      "observed": true,
+      "license": "Licensed publisher content; redistribution governed by the World Monitor agreement",
+      "attribution": "Credit PR Newswire and link to the original item.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.producthunt.com",
       "provider": "www.producthunt.com",
       "kind": "feed",
@@ -20909,6 +20923,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.prothomalo.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.protothema.gr",
+      "provider": "www.protothema.gr",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.protothema.gr and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -21190,6 +21218,20 @@
       ]
     },
     {
+      "host": "www.rusi.org",
+      "provider": "www.rusi.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.rusi.org and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.ruv.is",
       "provider": "www.ruv.is",
       "kind": "feed",
@@ -21452,6 +21494,20 @@
       ]
     },
     {
+      "host": "www.slidstvo.info",
+      "provider": "www.slidstvo.info",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.slidstvo.info and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.smartraveller.gov.au",
       "provider": "www.smartraveller.gov.au",
       "kind": "structured",
@@ -21619,6 +21675,20 @@
         },
         {
           "path": "scripts/china-macro/source-contracts.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.stats.gov.sa",
+      "provider": "www.stats.gov.sa",
+      "kind": "structured",
+      "observed": true,
+      "license": "GASTAT Use Policy section 1.2.2: open data may be reused with attribution to GASTAT as the official source, and any modification marked (read 2026-11-30)",
+      "attribution": "Credit the General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, as the official source, link stats.gov.sa, and note that item labels and units were tidied.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/gastat.mjs"
         }
       ]
     },
@@ -22020,6 +22090,20 @@
       ]
     },
     {
+      "host": "www.theblock.co",
+      "provider": "www.theblock.co",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.theblock.co and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.thecitizen.co.tz",
       "provider": "www.thecitizen.co.tz",
       "kind": "feed",
@@ -22027,6 +22111,20 @@
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.thecitizen.co.tz and link to the original feed publisher.",
       "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.thedailystar.net",
+      "provider": "The Daily Star",
+      "kind": "feed",
+      "observed": true,
+      "license": "Publisher-provided feed or Google News link metadata; ingest is limited to headlines, summaries, timestamps, publisher credit, and link-out",
+      "attribution": "Credit The Daily Star and link to the original publisher item.",
+      "status": "reviewed",
       "references": [
         {
           "path": "shared/news-catalog.json"
@@ -22085,6 +22183,34 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.thehindu.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.theinformation.com",
+      "provider": "www.theinformation.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.theinformation.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.thejakartapost.com",
+      "provider": "Jakarta Post",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.thejakartapost.com and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -22913,6 +23039,9 @@
         },
         {
           "path": "server/_shared/entitlement-coverage.ts"
+        },
+        {
+          "path": "server/_shared/investigations-client.ts"
         },
         {
           "path": "server/worldmonitor/cyber/v1/get-network-info.ts"

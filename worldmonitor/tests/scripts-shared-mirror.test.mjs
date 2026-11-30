@@ -26,6 +26,8 @@ const MIRRORED_FILES = [
   'iso2-to-region.json',
   'iso3-to-iso2.json',
   'publisher-families.js',
+  'country-news-opt-ins.json',
+  'country-opt-in-alert-cap.js',
   'physical-divergence-contract.js',
   'physical-divergence-contract.d.ts',
   'physical-divergence-staleness.js',
@@ -58,6 +60,13 @@ const MIRRORED_FILES = [
   'country-mention.d.ts',
   'article-url.js',
   'article-url.d.ts',
+  // Read by scripts/seed-media-framing.mjs on Railway; ListMediaPerspective reads the same keys.
+  'media-framing.js',
+  'media-framing.d.ts',
+  'outlet-profile.json',
+  'brief-claim-rules.js',
+  'investigation-domain-core.js',
+  'investigation-domain-core.d.ts',
 ];
 
 describe('scripts/shared/ mirrors shared/', () => {

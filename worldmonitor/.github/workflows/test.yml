@@ -318,6 +318,9 @@ jobs:
             /^scripts\/fetch-with-retry\.sh$/ { count++; next }
             /^scripts\/check-desktop-build-env\.mjs$/ { count++; next }
             /^scripts\/sync-desktop-version\.mjs$/ { count++; next }
+            /^scripts\/check-changelog-release\.mjs$/ { count++; next }
+            /^CHANGELOG\.md$/ { count++; next }
+            /^docs\/(zh\/)?changelog\.mdx$/ { count++; next }
             /^scripts\/check-rust-security-floors\.mjs$/ { count++; next }
             /^scripts\/download-node\.sh$/ { count++; next }
             /^\.github\/workflows\/.*\.ya?ml$/ { count++ }
@@ -994,6 +997,10 @@ jobs:
             echo '::error::Desktop versions out of sync — run `npm run version:sync` and commit the result.'
             exit 1
           }
+      - name: Changelog heading for the package.json version (#11511)
+        # A version bump without a dated heading left 2.6.2 to 2.11.9 under
+        # "Unreleased" for eight months. Fails the bump PR, before the tag.
+        run: node scripts/check-changelog-release.mjs
       - name: Linux AppImage build scripts parse
         run: |
           bash -n scripts/repack-linux-appimage.sh
@@ -1181,12 +1188,17 @@ jobs:
       - name: Use Ubuntu repositories for browser OS libraries
         # Playwright needs Ubuntu libraries. Unrelated Chrome repository index
         # failures must not prevent their installation on this disposable runner.
+        # Some runner images (e.g. AWS ubuntu-26.04) omit ubuntu.sources; skip
+        # apt source isolation there instead of failing before install-deps runs.
         run: |
-          test -s /etc/apt/sources.list.d/ubuntu.sources
-          printf '%s\n' \
-            'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
-            'Dir::Etc::sourceparts "-";' \
-            | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+            printf '%s\n' \
+              'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
+              'Dir::Etc::sourceparts "-";' \
+              | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          else
+            echo "No /etc/apt/sources.list.d/ubuntu.sources on this runner image; skipping apt source isolation."
+          fi
       # The dependency restore and the font install run side by side. Neither
       # reads the other's output.
       - parallel:
@@ -1392,12 +1404,17 @@ jobs:
       - name: Use Ubuntu repositories for browser OS libraries
         # Playwright needs Ubuntu libraries. Unrelated Chrome repository index
         # failures must not prevent their installation on this disposable runner.
+        # Some runner images (e.g. AWS ubuntu-26.04) omit ubuntu.sources; skip
+        # apt source isolation there instead of failing before install-deps runs.
         run: |
-          test -s /etc/apt/sources.list.d/ubuntu.sources
-          printf '%s\n' \
-            'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
-            'Dir::Etc::sourceparts "-";' \
-            | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          if [ -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+            printf '%s\n' \
+              'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
+              'Dir::Etc::sourceparts "-";' \
+              | sudo tee /etc/apt/apt.conf.d/99-playwright-sources
+          else
+            echo "No /etc/apt/sources.list.d/ubuntu.sources on this runner image; skipping apt source isolation."
+          fi
       - run: npx playwright install chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
       # The cache restores only browser binaries (~/.cache/ms-playwright), not

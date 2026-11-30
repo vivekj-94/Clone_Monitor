@@ -64,8 +64,25 @@ interface SelectionOptions {
   cancelPanelWaitOnNextHumanSelection?: boolean;
 }
 
+type CommandAnalyticsCategory = 'nav' | 'panel' | 'layer' | 'layers' | 'country' | 'view' | 'actions';
+
 /** Applies shared CMD+K and WebMCP selections to visible dashboard surfaces. */
 export class SearchSelectionDispatcher {
+  private static readonly COMMAND_ANALYTICS_CATEGORY: Readonly<Record<string, CommandAnalyticsCategory>> = {
+    nav: 'nav',
+    'country-map': 'nav',
+    panel: 'panel',
+    layer: 'layer',
+    layers: 'layers',
+    country: 'country',
+    view: 'view',
+    time: 'actions',
+    orbital: 'actions',
+  };
+
+  private static resolveCommandAnalyticsCategory(prefix: string): CommandAnalyticsCategory {
+    return SearchSelectionDispatcher.COMMAND_ANALYTICS_CATEGORY[prefix] ?? 'actions';
+  }
   // One deadline bounds a deferred-panel acknowledgement without trying to
   // mirror PanelLayoutManager's load/retry timing. The MutationObserver below
   // resolves as soon as the real (non-shell) panel is connected, including
@@ -507,6 +524,10 @@ export class SearchSelectionDispatcher {
     if (colonIndex === -1) return false;
     const category = command.id.slice(0, colonIndex);
     const action = command.id.slice(colonIndex + 1);
+    const analyticsCategory = SearchSelectionDispatcher.resolveCommandAnalyticsCategory(category);
+    this.bindings.trackSearchResultSelected(`command:${analyticsCategory}`, {
+      includeAttribution: trackDetailedAnalytics,
+    });
 
     switch (category) {
       case 'nav': {
@@ -562,6 +583,35 @@ export class SearchSelectionDispatcher {
       case 'panel': {
         const [panelId, subTab] = action.split('@');
         if (!panelId) return false;
+        if (panelId === 'chat-analyst' && !subTab && typeof window !== 'undefined') {
+          const presentationAbort = new AbortController();
+          const detail: {
+            surface: string;
+            signal: AbortSignal;
+            presentation?: Promise<boolean>;
+          } = {
+            surface: 'command-palette',
+            signal: presentationAbort.signal,
+          };
+          const openEvent = new CustomEvent('wm:open-analyst', {
+            detail,
+            cancelable: true,
+          });
+          if (!window.dispatchEvent(openEvent)) {
+            const presentation = detail.presentation;
+            if (!presentation) {
+              presentationAbort.abort();
+              return false;
+            }
+            return this.awaitAnalystPresentation(
+              presentation,
+              presentationAbort,
+              epoch,
+              options.signal,
+              options.cancelPanelWaitOnNextHumanSelection,
+            );
+          }
+        }
         const config = ctx.panelSettings[panelId];
         if (config && !config.enabled) {
           if (!this.bindings.enablePanel(panelId, { trackDetailedAnalytics })) return false;
@@ -794,6 +844,68 @@ export class SearchSelectionDispatcher {
       // before the observer was attached.
       const mounted = this.findConnectedPanel(panelId);
       if (mounted) finish(mounted);
+    });
+  }
+
+  private awaitAnalystPresentation(
+    presentation: Promise<boolean>,
+    presentationAbort: AbortController,
+    epoch?: number,
+    signal?: AbortSignal,
+    cancelOnNextHumanSelection = false,
+  ): Promise<boolean> {
+    const isStale = (): boolean =>
+      signal?.aborted === true || (epoch !== undefined && epoch !== this.programmaticEpoch);
+    if (isStale()) {
+      presentationAbort.abort();
+      return Promise.resolve(false);
+    }
+
+    let waitSignal = signal;
+    let humanWaitAbort: AbortController | null = null;
+    if (cancelOnNextHumanSelection && epoch === undefined) {
+      this.cancelPendingHumanPanelWait();
+      humanWaitAbort = new AbortController();
+      this.activeHumanPanelWaitAbort = humanWaitAbort;
+      waitSignal = humanWaitAbort.signal;
+    }
+
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let cancelWait = (): void => {};
+      const finish = (presented: boolean, cancelOwnedPresentation = false): void => {
+        if (settled) return;
+        settled = true;
+        if (cancelOwnedPresentation) {
+          presentationAbort.abort();
+        }
+        this.activePanelWaitCancels.delete(cancelWait);
+        waitSignal?.removeEventListener('abort', handleAbort);
+        if (humanWaitAbort && this.activeHumanPanelWaitAbort === humanWaitAbort) {
+          this.activeHumanPanelWaitAbort = null;
+        }
+        if (timer !== undefined) {
+          this.bindings.clearTimeout(timer);
+          if (epoch !== undefined) this.programmaticTimers.delete(timer);
+        }
+        resolve(presented);
+      };
+      const handleAbort = (): void => finish(false, true);
+      cancelWait = (): void => finish(false, true);
+      this.activePanelWaitCancels.add(cancelWait);
+      waitSignal?.addEventListener('abort', handleAbort, { once: true });
+      timer = this.bindings.setTimeout(
+        () => finish(false, true),
+        SearchSelectionDispatcher.DEFERRED_PANEL_PRESENTATION_TIMEOUT_MS,
+      );
+      if (epoch !== undefined) {
+        this.programmaticTimers.set(timer, () => finish(false, true));
+      }
+      void presentation.then(
+        (ok) => finish(Boolean(ok) && !isStale(), isStale()),
+        () => finish(false),
+      );
     });
   }
 

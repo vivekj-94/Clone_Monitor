@@ -14,7 +14,14 @@
 
 import * as Sentry from '@sentry/react';
 import { viewportAnalyticsFields } from '../../../shared/analytics-viewport';
-import { ensureClerk, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, type LoadedClerk } from './clerk';
+import {
+  ensureClerk,
+  registerSignUpEscapeFunnel,
+  setAuthReturnUrls,
+  SITE_DATA_BLOCKED_MESSAGE,
+  SiteDataBlockedError,
+  type LoadedClerk,
+} from './clerk';
 export { ensureClerk } from './clerk';
 
 const API_BASE = 'https://api.worldmonitor.app/api';
@@ -166,6 +173,18 @@ function trackFunnelEvent(event: string, data?: Record<string, unknown>): void {
     /* no-op — analytics can never break checkout */
   }
 }
+
+// Loaded off the critical path (#5396 budget); Clerk, which shows the card,
+// loads later still.
+void import('../../../shared/sign-up-escape-funnel')
+  .then(({ createSignUpEscapeFunnel }) => registerSignUpEscapeFunnel(createSignUpEscapeFunnel({
+    surface: 'pro-page',
+    track: trackFunnelEvent,
+    // trackFunnelEvent only queues in memory before Umami loads, and a
+    // checkout redirect would drop the completion with the page.
+    canDeliver: () => getUmami() !== undefined,
+  })))
+  .catch(() => { /* analytics can never break checkout */ });
 
 /** Record the first /pro pageview reached through a content handoff. */
 export function trackContentHandoff(): void {
@@ -341,7 +360,8 @@ async function startCheckoutInner(
     // The chooser's backdrop blocks clicks and the entry guard blocks re-entry.
     if (_phase.kind === 'loading_auth') setPhase({ kind: 'idle' });
     const form = await askCheckoutAuthForm(trigger);
-    if (form === 'cancel') return false;
+    trackFunnelEvent('checkout-auth-choice', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice: form });
+    if (form === 'cancel' || form === 'dismiss') return false;
     const returnUrl = buildCheckoutReturnUrl(window.location.href, productId, options);
     setAuthReturnUrls({ afterSignInUrl: returnUrl, afterSignUpUrl: returnUrl });
     try {
@@ -1421,9 +1441,12 @@ function askDesktopAccountChoice(browserAccount: string, desktopAccountKnown: bo
 
 const PRO_AUTH_FORM_DIALOG_ID = 'wm-pro-auth-form-dialog';
 
-/** Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842). */
-function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel'> {
-  return askChoice<CheckoutAuthForm | 'cancel'>(
+/**
+ * Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842).
+ * 'cancel' is the Cancel button; 'dismiss' is Escape or a tap outside the dialog.
+ */
+function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+  return askChoice<CheckoutAuthForm | 'cancel' | 'dismiss'>(
     PRO_AUTH_FORM_DIALOG_ID,
     'Continue to checkout',
     'Checkout needs a World Monitor account. Secure checkout opens right after.',
@@ -1432,7 +1455,7 @@ function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<Checkou
       { choice: 'sign-in', label: 'Have an account? Sign in', style: SECONDARY_CHOICE_STYLE },
       { choice: 'cancel', label: 'Cancel', style: CANCEL_CHOICE_STYLE },
     ],
-    { dismiss: 'cancel', focus: 'sign-up', stacked: true, returnFocusTo },
+    { dismiss: 'dismiss', focus: 'sign-up', stacked: true, returnFocusTo },
   );
 }
 

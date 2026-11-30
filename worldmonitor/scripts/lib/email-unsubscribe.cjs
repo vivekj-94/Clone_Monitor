@@ -21,6 +21,16 @@ function unsubscribeUrlFor(channel, list) {
   return typeof url === 'string' && url.startsWith('https://') ? url : null;
 }
 
+/** @param {unknown} channel @param {'brief' | 'alert' | 'digest'} kind */
+function engagementTagsFor(channel, kind) {
+  const userId = channel && channel.userId;
+  if (typeof userId !== 'string' || !userId) return undefined;
+  return [
+    { name: 'wm_uid', value: userId },
+    { name: 'wm_kind', value: kind },
+  ];
+}
+
 /** @param {string | null | undefined} url */
 function listUnsubscribeHeaders(url) {
   if (typeof url !== 'string' || !url.startsWith('https://')) return undefined;
@@ -63,6 +73,7 @@ module.exports = {
   SETTINGS_URL,
   UNSUBSCRIBE_SLOT,
   appendUnsubscribeText,
+  engagementTagsFor,
   injectUnsubscribeFooterHtml,
   listUnsubscribeHeaders,
   unsubscribeUrlFor,

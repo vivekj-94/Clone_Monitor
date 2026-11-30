@@ -452,6 +452,9 @@ const PERSONAL_ROW_SEEDERS: Record<
   userDashboardTabVersionFloors: (ctx, userId, _email, now) => ctx.db.insert("userDashboardTabVersionFloors", {
     userId, variant: "coverage", version: 1, updatedAt: now,
   }),
+  emailEngagementEvents: (ctx, userId, _email, now) => ctx.db.insert("emailEngagementEvents", {
+    webhookEventId: `msg-${userId}`, userId, kind: "brief", eventType: "email.clicked", occurredAt: now,
+  }),
   billingEmailUpdateAttempts: (ctx, userId, _email, now) => ctx.db.insert("billingEmailUpdateAttempts", {
     userId, attemptedAt: now,
   }),
@@ -502,6 +505,9 @@ const PERSONAL_ROW_SEEDERS: Record<
   checkoutSessionEvents: (ctx, userId, _email, now) => ctx.db.insert("checkoutSessionEvents", {
     userId, productId: "pdt_coverage", anonymous: false, occurredAt: now,
   }),
+  checkoutRecoveryEmails: (ctx, userId, _email, now) => ctx.db.insert("checkoutRecoveryEmails", {
+    userId, step: "d1", episodeAt: now, productId: "pdt_coverage", status: "sent", claimedAt: now, sentAt: now,
+  }),
   followedCountriesUserMeta: (ctx, userId, _email, now) => ctx.db.insert("followedCountriesUserMeta", {
     userId, count: 1, updatedAt: now,
   }),
@@ -538,6 +544,28 @@ const PERSONAL_ROW_SEEDERS: Record<
       emailStatus: "pending",
     });
   },
+  investigationVotes: (ctx, userId, _email, now) => ctx.db.insert("investigationVotes", {
+    investigationId: "inv_deletion_test",
+    userId,
+    principalKey: `human:${userId}`,
+    voterKind: "human",
+    verdict: "signal",
+    clientRequestId: `req_del_${userId}`,
+    createdAt: now,
+    updatedAt: now,
+  }),
+  investigationSubscriptions: (ctx, userId, _email, now) => ctx.db.insert("investigationSubscriptions", {
+    investigationId: "inv_deletion_test",
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  }),
+  digestTrials: (ctx, userId, _email, now) => ctx.db.insert("digestTrials", {
+    userId,
+    startedAt: now,
+    endsAt: now + 7 * 24 * 60 * 60 * 1000,
+    source: "d0",
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");

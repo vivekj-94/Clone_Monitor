@@ -1551,6 +1551,7 @@ const cloudPreferredExact = new Set([
   '/api/military/v1/get-theater-posture',
   '/api/military/v1/get-usni-fleet-report',
   '/api/military/v1/list-defense-patents',
+  '/api/news/v1/list-media-perspective',
   '/api/news/v1/list-news-pool',
   // Alert history is written by the cloud relay; the desktop holds none.
   '/api/news/v1/list-sent-alerts',
@@ -1601,6 +1602,7 @@ const cloudPreferredSeedOnlyPrefixes = [
   '/api/conflict/v1/',
   '/api/consumer-prices/v1/',
   '/api/health/v1/',
+  '/api/investigations/v1/',
   '/api/natural/v1/',
   '/api/positive-events/v1/',
   '/api/prediction/v1/',

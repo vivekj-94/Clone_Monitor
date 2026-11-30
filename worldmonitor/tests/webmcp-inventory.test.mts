@@ -374,7 +374,8 @@ interface HomepageTool {
 }
 
 const HOMEPAGE_VALID_INPUTS: Record<string, Record<string, unknown>> = {
-  open_dashboard: { monitor: 'world' },
+  start_dashboard: { monitor: 'world' },
+  update_theme_preference: { theme: 'dark' },
   get_worldmonitor_mcp_endpoint: {},
   list_country_scorecards: { countryCodes: ['DE'] },
   get_country_scorecard: { countryCode: 'DE' },
@@ -683,7 +684,7 @@ describe('WebMCP canonical inventories', () => {
   it('snapshots all six fresh-default variant inventories', () => {
     assert.deepEqual(Object.keys(WEBMCP_VARIANT_INVENTORIES), SITE_VARIANTS);
     const expectedConditional = {
-      full: ['search_procurement'],
+      full: [],
       tech: ['search_procurement'],
       finance: ['search_procurement'],
       happy: [],

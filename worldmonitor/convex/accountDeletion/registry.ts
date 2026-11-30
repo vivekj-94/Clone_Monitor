@@ -34,6 +34,8 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   },
   { target: "notificationChannels", action: "delete", notes: "Contact endpoints" },
   { target: "alertRules", action: "delete", notes: "Alert config" },
+  { target: "digestTrials", action: "delete", notes: "7-day Pro digest trial record (#11548)" },
+  { target: "emailEngagementEvents", action: "delete", notes: "Brief/alert email opens and clicks" },
   { target: "telegramPairingTokens", action: "delete", notes: "Telegram pairing" },
   {
     target: "followedCountries",
@@ -107,6 +109,7 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   { target: "checkoutAdmissions", action: "delete", notes: "Checkout admission counters" },
   { target: "proBusinessUpgradeAdmissions", action: "delete", notes: "Pro Business upgrade admission counters" },
   { target: "checkoutSessionEvents", action: "delete", notes: "Checkout funnel session log" },
+  { target: "checkoutRecoveryEmails", action: "delete", notes: "Checkout recovery send ledger; an unsent claim holds the email and its address" },
   {
     target: "proActivationPresentations",
     action: "delete",
@@ -191,6 +194,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "No userId index; TTL/self-prune only",
   },
   {
+    target: "signupAlertState",
+    action: "skip",
+    notes: "One global ops row for the sign-up collapse alarm; no userId",
+  },
+  {
     target: "checkoutTimeoutEvents",
     action: "skip",
     notes: "No userId index",
@@ -209,6 +217,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     target: "redis:entitlements",
     action: "delete",
     notes: "entitlements:{env}:{userId}",
+  },
+  {
+    target: "redis:digest-trial",
+    action: "delete",
+    notes: "relay:digest-trial:{userId}",
   },
   {
     target: "redis:user-api-key",
@@ -298,6 +311,12 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   { target: "intelHistory", action: "skip", notes: "Global intel corpus, not user-scoped" },
   { target: "intelHistoryRetractions", action: "skip", notes: "Global intel corpus" },
   { target: "intelHistoryAppendLocks", action: "skip", notes: "Global OCC locks" },
+  { target: "investigations", action: "skip", notes: "Global investigation records, not user-scoped" },
+  { target: "investigationSensors", action: "skip", notes: "Global declarative sensor records, not user-scoped" },
+  { target: "investigationTripwires", action: "skip", notes: "Global tripwire records, not user-scoped" },
+  { target: "brierCalibrations", action: "skip", notes: "Global domain calibration metrics, not user-scoped" },
+  { target: "investigationVotes", action: "delete", notes: "User Signal-vs-Slop votes keyed by userId" },
+  { target: "investigationSubscriptions", action: "delete", notes: "User tripwire alert subscriptions keyed by userId" },
   { target: "proBusinessUpgradeClaims", action: "skip", notes: "Ephemeral change-plan claims keyed by provider subscription id; no userId" },
   // Company Monitoring children follow their account row, which is `delegate`
   // above. markOwnerDeleted / advanceAccountPurge owns their lifecycle; this

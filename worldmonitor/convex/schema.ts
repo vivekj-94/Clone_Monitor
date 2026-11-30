@@ -5,6 +5,15 @@ import {
   agentFeedbackKindValidator,
   agentFeedbackStatusValidator,
 } from "./lib/agentFeedbackValidators";
+import { signupAlertEpisodeFields, signupPendingNoticeValidator } from "./lib/signupAlertValidators";
+import {
+  evidenceItemValidator,
+  gateVerdictsValidator,
+  investigationStatusValidator,
+  sensorSpecValidator,
+  sensorStatusValidator,
+  tripwireStatusValidator,
+} from "./lib/investigationValidators";
 import {
   channelTypeValidator,
   digestModeValidator,
@@ -1024,6 +1033,12 @@ export default defineSchema({
     planKey: v.string(),
     features: entitlementFeaturesValidator,
     validUntil: v.number(),
+    // Other paid sources the user holds beside `planKey` (e.g. Pro Business
+    // next to an API plan), each with the end of the access it grants. The
+    // read path adds the features of those still live
+    // (convex/lib/entitlements.ts mergeEntitlementFeatures); `features` above
+    // stays the `planKey` plan's own.
+    addonPlans: v.optional(v.array(v.object({ planKey: v.string(), validUntil: v.number() }))),
     // Optional complimentary-entitlement floor. When set and in the future,
     // subscription.expired events skip the normal downgrade-to-free so
     // goodwill credits outlive Dodo subscription cancellations.
@@ -1257,6 +1272,7 @@ export default defineSchema({
     // send. Separate from proLaunchWave so the campaigns never block each other.
     blackFridayLaunchWave: v.optional(v.string()),
     blackFridayLaunchWaveAssignedAt: v.optional(v.number()),
+    discoveryDropOptOut: v.optional(v.boolean()),
     blackFridayLastDayWave: v.optional(v.string()),
     blackFridayLastDayWaveAssignedAt: v.optional(v.number()),
     // About-you answers (what the account uses WorldMonitor for, personal or
@@ -1285,7 +1301,51 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_normalizedEmail", ["normalizedEmail"])
-    .index("by_localePrimary", ["localePrimary"]),
+    .index("by_localePrimary", ["localePrimary"])
+    // New accounts per window, for the sign-up collapse alarm (#11546).
+    .index("by_firstSeenAt", ["firstSeenAt"]),
+
+  // One row per account that has explicitly started the 7-day Pro digest trial (#11548).
+  // Immutable once inserted so each account gets at most one trial ever, and stored
+  // separately from `users` to avoid OCC contention on the hot user document.
+  digestTrials: defineTable({
+    userId: v.string(),
+    startedAt: v.number(),
+    endsAt: v.number(),
+    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
+    provisionedRuleId: v.optional(v.id("alertRules")),
+    // Set when the trial switched an existing "full" rule to the daily digest:
+    // the rule's own delivery fields before the switch, written back at
+    // `endsAt` by `digestTrials.restoreRuleAfterTrial`, so a real-time rule
+    // does not stay a digest that a free account can no longer receive.
+    // `trialChannels` is what the trial wrote, so a user edit is detected.
+    restoreRule: v.optional(v.object({
+      digestMode: v.optional(digestModeValidator),
+      enabled: v.boolean(),
+      aiDigestEnabled: v.optional(v.boolean()),
+      channels: v.array(channelTypeValidator),
+      trialChannels: v.array(channelTypeValidator),
+      // Set only when enabling a paused rule trimmed its scope to the free
+      // account-wide cap; restored at expiry if still what the trial wrote.
+      countries: v.optional(v.array(v.string())),
+      trialCountries: v.optional(v.array(v.string())),
+    })),
+    // When `restoreRuleAfterTrial` ran (whether or not it changed the rule).
+    restoredAt: v.optional(v.number()),
+  }).index("by_userId", ["userId"]),
+
+  // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
+  // Written only after the alert email is sent, so a failed send retries.
+  signupAlertState: defineTable({
+    key: v.literal("global"),
+    ...signupAlertEpisodeFields,
+    lastCheckedAt: v.number(),
+    lastCurrent: v.number(),
+    lastBaseline: v.number(),
+    // The email decided but not yet confirmed sent, with its Idempotency-Key
+    // and the episode state it applies once confirmed.
+    pendingNotice: v.optional(signupPendingNoticeValidator),
+  }).index("by_key", ["key"]),
 
   // Durable DSAR tombstone for a Clerk subject. Personal Convex rows are
   // deleted or anonymized by `convex/accountDeletion`; Company Monitoring
@@ -1552,6 +1612,57 @@ export default defineSchema({
   })
     .index("by_occurredAt", ["occurredAt"])
     .index("by_user", ["userId"]),
+
+  // Checkout recovery send ledger (#4815): one row per recovery email for one
+  // unfinished-checkout episode. `episodeAt` is the first checkout session of
+  // the episode. The scan inserts the row as `claimed` before it schedules
+  // the send, so overlapping ticks cannot schedule a second one. The send
+  // stores the email on the claim, posts it, and marks the row `sent`, which
+  // clears the stored email; a claim whose email is no longer wanted is
+  // deleted. An unsettled claim is sent again from what is stored. See
+  // payments/checkoutRecoveryEmails.ts.
+  checkoutRecoveryEmails: defineTable({
+    userId: v.string(),
+    step: v.union(v.literal("d1"), v.literal("d2")),
+    episodeAt: v.number(),
+    // The Dodo product the email's button opens.
+    productId: v.string(),
+    // held: due, waiting on something temporary. claimed: send scheduled.
+    // sent: Resend accepted it. abandoned: will never be sent, kept for the cap.
+    status: v.union(v.literal("held"), v.literal("claimed"), v.literal("sent"), v.literal("abandoned")),
+    // When the row was claimed, or first held.
+    claimedAt: v.number(),
+    // Held rows only: when the step's send window closes.
+    expiresAt: v.optional(v.number()),
+    // When the send was last scheduled. Absent on rows from before it existed.
+    attemptAt: v.optional(v.number()),
+    // The exact email, kept from the first attempt until Resend accepts it,
+    // so every retry under the idempotency key is the same request.
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+        unsubscribeUrl: v.union(v.string(), v.null()),
+        // No longer written or read. The owner notice that used them was
+        // removed; they stay optional so a claim stored while it existed
+        // still validates. Before dropping them, confirm no `claimed` row
+        // still carries a `payload`: sending or abandoning a claim clears
+        // it, but abandoning runs in capped batches on the 15-minute scan,
+        // so elapsed time alone is not proof.
+        planName: v.optional(v.string()),
+        price: v.optional(v.string()),
+        ctaUrl: v.optional(v.string()),
+      }),
+    ),
+    sentAt: v.optional(v.number()),
+  })
+    .index("by_user_episode", ["userId", "episodeAt"])
+    // D2 is due a day after D1 was sent; a claim that never sent has no sentAt.
+    .index("by_step_sentAt", ["step", "sentAt"])
+    // The scan's read of rows still in flight (held, claimed), oldest first.
+    .index("by_status_claimedAt", ["status", "claimedAt"]),
 
   productPlans: defineTable({
     dodoProductId: v.string(),
@@ -2170,6 +2281,24 @@ export default defineSchema({
     source: v.optional(v.string()),
   }).index("by_normalized_email", ["normalizedEmail"]),
 
+  // Opens are inflated by mail privacy proxies, so read clicks as the signal.
+  emailEngagementEvents: defineTable({
+    webhookEventId: v.string(),
+    userId: v.string(),
+    kind: v.union(
+      v.literal("brief"),
+      v.literal("alert"),
+      v.literal("digest"),
+      v.literal("discovery_drop"),
+      v.literal("checkout_recovery"),
+    ),
+    eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
+    emailMessageId: v.optional(v.string()),
+    occurredAt: v.number(),
+  })
+    .index("by_webhookEventId", ["webhookEventId"])
+    .index("by_userId", ["userId", "occurredAt"]),
+
   // Soft-bounce strike log feeding emailSuppressions. One row per address per
   // Resend message that came back as a Transient or Undetermined bounce.
   // Rows older than the window are pruned daily and on the next write for
@@ -2342,4 +2471,113 @@ export default defineSchema({
   })
     .index("by_dedupeKey", ["dedupeKey"])
     .index("by_retractedAt", ["retractedAt"]),
+
+  investigations: defineTable({
+    investigationId: v.string(),
+    domain: v.string(),
+    title: v.string(),
+    countryIso2: v.optional(v.string()),
+    region: v.optional(v.string()),
+    thesisSummary: v.string(),
+    nullHypothesisSummary: v.string(),
+    status: investigationStatusValidator,
+    shadowOnly: v.optional(v.boolean()),
+    isPublic: v.optional(v.boolean()),
+    gateVerdicts: gateVerdictsValidator,
+    evidenceItems: v.array(evidenceItemValidator),
+    sensorId: v.optional(v.string()),
+    forecastProbability: v.number(),
+    baseRateBaseline: v.number(),
+    tripwireDeadline: v.number(),
+    tripwireCondition: v.string(),
+    retractionReason: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+  })
+    .index("by_investigationId", ["investigationId"])
+    .index("by_status_updatedAt", ["status", "updatedAt"])
+    .index("by_isPublic_updatedAt", ["isPublic", "updatedAt"])
+    .index("by_isPublic_status_updatedAt", ["isPublic", "status", "updatedAt"])
+    .index("by_country_status", ["countryIso2", "status"])
+    .index("by_country_isPublic_updatedAt", ["countryIso2", "isPublic", "updatedAt"])
+    .index("by_country_isPublic_status_updatedAt", ["countryIso2", "isPublic", "status", "updatedAt"])
+    .index("by_country_updatedAt", ["countryIso2", "updatedAt"])
+    .index("by_domain_status", ["domain", "status"]),
+
+  investigationSensors: defineTable({
+    sensorId: v.string(),
+    spec: sensorSpecValidator,
+    status: sensorStatusValidator,
+    cleanShadowCount: v.number(),
+    consecutiveFailures: v.number(),
+    lastErrorCode: v.optional(v.string()),
+    quarantineReason: v.optional(v.string()),
+    contentHash: v.optional(v.string()),
+    lastObservedAt: v.optional(v.number()),
+    lastRunAt: v.optional(v.number()),
+    lastSuccessAt: v.optional(v.number()),
+    lastSignalTriggered: v.optional(v.boolean()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_sensorId", ["sensorId"])
+    .index("by_status_updatedAt", ["status", "updatedAt"]),
+
+  investigationTripwires: defineTable({
+    investigationId: v.string(),
+    deadlineAt: v.number(),
+    condition: v.string(),
+    conditionRevision: v.optional(v.number()),
+    status: tripwireStatusValidator,
+    coalesceKey: v.string(),
+    deferralCount: v.number(),
+    lastCheckedAt: v.number(),
+    signalTriggeredSince: v.optional(v.number()),
+    triggeredConfirmed: v.optional(v.boolean()),
+    resolvedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_investigationId", ["investigationId"])
+    .index("by_status_deadline", ["status", "deadlineAt"]),
+
+  investigationSubscriptions: defineTable({
+    investigationId: v.string(),
+    userId: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_investigationId", ["investigationId"])
+    .index("by_user_investigation", ["userId", "investigationId"]),
+
+  investigationVotes: defineTable({
+    investigationId: v.string(),
+    userId: v.string(),
+    principalKey: v.string(),
+    voterKind: v.union(v.literal("human"), v.literal("agent")),
+    verdict: v.union(v.literal("signal"), v.literal("slop")),
+    reasonCode: v.optional(v.string()),
+    clientRequestId: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_investigation_principal", ["investigationId", "principalKey"])
+    .index("by_userId", ["userId"])
+    .index("by_investigationId", ["investigationId"]),
+
+  brierCalibrations: defineTable({
+    investigationId: v.string(),
+    domain: v.string(),
+    forecastProbability: v.number(),
+    baseRateBaseline: v.number(),
+    outcome: v.union(v.literal(0), v.literal(1)),
+    brierScore: v.number(),
+    baselineBrierScore: v.number(),
+    resolvedAt: v.number(),
+    isShadow: v.boolean(),
+  })
+    .index("by_resolvedAt", ["resolvedAt"])
+    .index("by_domain_resolvedAt", ["domain", "resolvedAt"])
+    .index("by_investigationId", ["investigationId"]),
 });

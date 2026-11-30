@@ -52,7 +52,12 @@ export const PERSONAL_DELETE_TABLES = [
   "alertScopeNotices",
   "userDashboardTabs",
   "userDashboardTabVersionFloors",
+  "emailEngagementEvents",
+  "checkoutRecoveryEmails",
   "users",
+  "investigationVotes",
+  "investigationSubscriptions",
+  "digestTrials",
 ] as const;
 
 type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -112,6 +117,16 @@ async function takePersonalRows(
       return ctx.db
         .query("userDashboardTabVersionFloors")
         .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "emailEngagementEvents":
+      return ctx.db
+        .query("emailEngagementEvents")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "checkoutRecoveryEmails":
+      return ctx.db
+        .query("checkoutRecoveryEmails")
+        .withIndex("by_user_episode", (q) => q.eq("userId", userId))
         .take(limit);
     case "alertScopeNotices":
       return ctx.db
@@ -201,6 +216,21 @@ async function takePersonalRows(
     case "users":
       return ctx.db
         .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "investigationVotes":
+      return ctx.db
+        .query("investigationVotes")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "investigationSubscriptions":
+      return ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .take(limit);
+    case "digestTrials":
+      return ctx.db
+        .query("digestTrials")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .take(limit);
     default: {

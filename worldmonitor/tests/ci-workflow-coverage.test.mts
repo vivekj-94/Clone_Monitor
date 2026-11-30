@@ -520,6 +520,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/dashboard-cls.spec.ts',
   'e2e/dashboard-switcher.spec.ts',
   'e2e/dashboard-wide-layout.spec.ts',
+  'e2e/default-first-visit-layout.spec.ts',
   'e2e/desktop-bottom-zone.spec.ts',
   'e2e/displacement-panel-layout.spec.ts',
   'e2e/energy-crisis-filters.spec.ts',
@@ -648,6 +649,8 @@ const REQUIRED_DESKTOP_CONFIG_INPUTS = [
   'scripts/prefetch-appimage-tools.sh',
   'scripts/fetch-with-retry.sh',
   'scripts/sync-desktop-version.mjs',
+  'scripts/check-changelog-release.mjs',
+  'CHANGELOG.md',
   'scripts/check-desktop-build-env.mjs',
   'scripts/check-rust-security-floors.mjs',
   'scripts/download-node.sh',
@@ -1510,8 +1513,8 @@ describe('CI workflow coverage', () => {
     const openPrStep = workflowStepBlock(pulseWorkflow, 'Open the weekly pulse PR');
     assert.match(
       openPrStep,
-      /git\s+add\s+"\$snapshot_path"\s+public\/sitemap\.xml\s+public\/sitemap-main\.xml\s+public\/llms-full\.txt\s+pro-test\/src\/generated\/teasers\.json\s+pro-test\/welcome\.html\s+pro-test\/index\.html/,
-      'weekly pulse PRs must include the sitemap, llms-full corpus, and both shared software dates',
+      /git\s+add\s+"\$snapshot_path"\s+public\/sitemap\.xml\s+public\/sitemap-main\.xml\s+public\/llms-full\.txt\s+public\/llms\.txt\s+pro-test\/src\/generated\/teasers\.json\s+pro-test\/welcome\.html\s+pro-test\/index\.html/,
+      'weekly pulse PRs must include the sitemap, llms-full corpus, llms.txt current figures, and both shared software dates',
     );
     assert.match(
       openPrStep,
@@ -2530,6 +2533,13 @@ describe('CI workflow coverage', () => {
       '0',
       'desktop_config must not trigger for an unrelated source file',
     );
+    for (const changelog of ['docs/changelog.mdx', 'docs/zh/changelog.mdx']) {
+      assert.equal(
+        evaluateDesktopConfigFilter(desktopConfigFilter, [changelog]),
+        '1',
+        `desktop_config must trigger for ${changelog}, which the release-heading check reads (#11511)`,
+      );
+    }
     for (const input of REQUIRED_DESKTOP_RUST_INPUTS) {
       assert.ok(
         desktopRustFilter.includes(workflowRegexNeedle(input)),
@@ -2576,6 +2586,21 @@ describe('CI workflow coverage', () => {
       'release workflow must verify the security floors of the lockfile it ships',
     );
     assert.doesNotMatch(releaseFloorStep, /^\s+continue-on-error:/m);
+    // A version bump must carry a dated changelog heading (#11511): the bump PR
+    // fails in desktop-config, and the release build fails through version:check.
+    const changelogStep = workflowStepBlock(testWorkflow, 'Changelog heading for the package.json version (#11511)');
+    assert.match(
+      changelogStep,
+      /^\s+run: node scripts\/check-changelog-release\.mjs\s*$/m,
+      'desktop-config job must run the changelog release-heading check',
+    );
+    assert.doesNotMatch(changelogStep, /^\s+continue-on-error:/m);
+    assert.match(
+      packageScripts['version:check'] ?? '',
+      /node scripts\/check-changelog-release\.mjs/,
+      'version:check, which the release build runs, must include the changelog release-heading check',
+    );
+    assert.match(desktopBuildWorkflow, /^\s+run: npm run version:check\s*$/m);
     assert.match(
       testJobBlock('desktop-rust'),
       /if: needs\.changes\.outputs\.desktop_rust == 'true'/,
@@ -3756,11 +3781,13 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     // the gates used to run one after another.
     const specs = [
       'e2e/pro-critical-css-cls.spec.ts',
+      'e2e/pro-enterprise-hero.spec.ts',
       'e2e/pro-mobile-overflow.spec.ts',
       'e2e/pro-hero-animation.spec.ts',
       'e2e/pro-hero-lcp.spec.ts',
       'e2e/pro-pricing-anchor.spec.ts',
       'e2e/pro-pricing-cta-reach.spec.ts',
+      'e2e/pro-pricing-price-fit.spec.ts',
       'e2e/panel-gate-analytics.spec.ts',
       'e2e/welcome-nav-fit.spec.ts',
     ];

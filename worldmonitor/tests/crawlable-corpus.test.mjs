@@ -37,6 +37,8 @@ import {
   resolveDevelopmentsCoverageRatioOverride,
   snapshotAttemptedCountryIndex,
   CHOKEPOINT_PAGE_CONTENT_VERSION,
+  ANSWER_PAGE_CONTENT_VERSION,
+  ANSWER_PAGE_LASTMOD_PATHS,
   CHOKEPOINT_PAGE_LASTMOD_PATHS,
   COMPARISON_PAGE_LASTMOD_PATHS,
   comparisonPageLastmod,
@@ -104,7 +106,13 @@ import {
   COMPARISON_PAGES,
 } from '../scripts/build-comparison-pages.mjs';
 import { buildSitemapEntries } from '../scripts/build-sitemap.mjs';
+import { OPTIONAL_PULSE_READINGS } from '../scripts/rehearse-crawlable-pulse-refresh.mjs';
+import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
+import { answerFact } from '../scripts/answer-facts.mjs';
+import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import { buildLlmsFullText } from '../scripts/build-llms-full.mjs';
+import { CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE, chokepointAnswerHead, replaceChokepointAnswerHead } from '../scripts/crawlable-chokepoint-live.mjs';
+import { formatPortwatchDay } from '../scripts/crawlable-live-tools.mjs';
 import { htmlToMarkdown } from '../api/_md-url-twin.ts';
 import {
   auditCorpusFamily,
@@ -269,7 +277,11 @@ function assertPulseCountryRecords(countries) {
 // pizzaIndex needs a current or carried reading (#10925). Either snapshot may
 // lack one, so the fixture cannot track the rolling capture's choice (#11151);
 // whichever side carries one must carry it well-formed.
-const OPTIONAL_LIVE_PULSE_KEYS = new Set(['pizzaIndex']);
+// Optional because captures before them lack the key, and the freeze writes
+// pizzaIndex only when it has a reading.
+// The list lives with the rehearsal, which flips each key, so a key made
+// optional here is rehearsed in both states.
+const OPTIONAL_LIVE_PULSE_KEYS = new Set(Object.keys(OPTIONAL_PULSE_READINGS));
 
 function assertPulseFixtureShape(fixture, live) {
   const requiredKeys = (snapshot) => Object.keys(snapshot).filter((key) => !OPTIONAL_LIVE_PULSE_KEYS.has(key)).sort();
@@ -281,6 +293,16 @@ function assertPulseFixtureShape(fixture, live) {
     }, 'pizzaIndex');
     for (const [index, venue] of snapshot.pizzaIndex.venues.entries()) {
       assertPulseRecordFields(venue, { name: 'string', status: 'string' }, `pizzaIndex.venues[${index}]`);
+    }
+  }
+  for (const snapshot of [fixture, live]) {
+    if (!Object.hasOwn(snapshot, 'militaryAir')) continue;
+    assertPulseRecordFields(snapshot.militaryAir, {
+      attemptedAt: 'string', capturedAt: 'string|null', coverage: 'string|null', total: 'integer|null',
+      byType: 'object|null', theaters: 'array|null', failureCode: 'string', retained: 'boolean',
+    }, 'militaryAir');
+    for (const [index, theater] of (snapshot.militaryAir.theaters ?? []).entries()) {
+      assertPulseRecordFields(theater, { id: 'string', name: 'string', total: 'integer' }, `militaryAir.theaters[${index}]`);
     }
   }
   assert.equal(fixture.schemaVersion, live.schemaVersion);
@@ -1254,6 +1276,188 @@ describe('JSON-LD @context guard', () => {
     ));
   });
 });
+
+// Asserts /crises/how-many-wars/ and its hub link against the snapshot the
+// corpus was built from, and returns which branch the page rendered.
+function assertHowManyWarsAnswer(outDir, snapshot) {
+  const wars = normalizeActiveWars(snapshot.activeWars, snapshot.capturedAt);
+  const page = read(outDir, 'crises/how-many-wars/index.html');
+  const title = page.match(/<title>([^<]*)<\/title>/)[1];
+  const description = page.match(/<meta name="description" content="([^"]*)">/)[1];
+  const lede = page.match(/<p class="lede answer" data-how-many-wars-answer>([^<]*)<\/p>/)[1];
+  const lastmod = page.match(/<meta name="lastmod" content="([^"]+)">/)[1];
+  const ld = jsonLdObjects(page);
+  const webPage = ld.find((entry) => entry['@type'] === 'WebPage');
+  assert.match(page, /<h1>How many wars are there right now\?<\/h1>/);
+  assert.ok([...title].length <= 60, title);
+  assert.ok(description.length <= 160, description);
+  // Every date the page shows or declares is the update date or the newest
+  // UCDP event, and the update date is the one JSON-LD and the sitemap carry.
+  assert.equal(webPage.dateModified, lastmod);
+  assert.match(page, new RegExp(`Page updated <time datetime="${lastmod}">`));
+  const shownDates = new Set([...page.matchAll(/<time datetime="([^"]+)"/g)].map((match) => match[1]));
+  assert.deepEqual([...shownDates].filter((date) => date !== lastmod && date !== wars?.latestEventDate), []);
+  assert.deepEqual(ld.filter((entry) => entry.dateModified && entry.dateModified !== lastmod), []);
+  const faq = ld.find((entry) => entry['@type'] === 'FAQPage');
+  const shownFaq = [...page.matchAll(/<details data-answer-faq><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)]
+    .map(([, question, answer]) => [decodeHtmlAttribute(question), decodeHtmlAttribute(answer)]);
+  assert.deepEqual(faq.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]), shownFaq);
+  assert.equal(shownFaq[0][0], 'How many wars are there right now?');
+  assert.match(page, /href="\/crises\/"/, 'the answer page links back to the hub');
+  const hub = read(outDir, 'crises/index.html');
+  if (!wars) {
+    assert.match(lede, /^World Monitor withholds the count this week\./);
+    assert.doesNotMatch(page, /data-conflict/);
+    assert.doesNotMatch(hub, /data-how-many-wars-link/);
+    return 'withheld';
+  }
+  // The count is recomputed here from the frozen list, independently of the
+  // page code: one conflict per unordered pair of sides, and a country with
+  // an unidentified pair on its own.
+  const pairs = new Set(wars.conflicts.map((row) => (row.sideA && row.sideB
+    ? [row.sideA, row.sideB].sort().join(' | ')
+    : `unidentified ${row.name}`)));
+  const conflicts = pairs.size;
+  const noun = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  const counted = `${noun(conflicts, 'armed conflict', 'armed conflicts')}`;
+  assert.ok(conflicts <= wars.countryCount);
+  assert.ok(
+    title === `How Many Wars Are There? ${noun(conflicts, 'Armed Conflict', 'Armed Conflicts')} in ${wars.monthLabel}`
+      || title === `How Many Wars Are There? ${noun(conflicts, 'Conflict', 'Conflicts')} in ${wars.monthLabel}`,
+    title,
+  );
+  assert.ok(description.startsWith(`${counted} in ${noun(wars.countryCount, 'country', 'countries')} in ${wars.monthLabel}:`), description);
+  // Sentence one holds the count World Monitor derives; the definition
+  // behind it follows in the same paragraph.
+  assert.ok(lede.startsWith(`In ${wars.monthLabel}, the latest month of UCDP conflict data, World Monitor counts ${counted} across ${noun(wars.countryCount, 'country', 'countries')} that each recorded at least ${wars.threshold} deaths`), lede);
+  assert.match(lede, /pair of warring sides that caused the most deaths there \(a UCDP dyad\)/);
+  if (wars.belowThresholdCount > 0) {
+    assert.match(lede, new RegExp(`${wars.belowThresholdCount} more countr(?:y|ies) recorded state-based fighting with fewer than ${wars.threshold} deaths`));
+  }
+  assert.equal([...page.matchAll(/<tr data-conflict>/g)].length, conflicts);
+  assert.equal(ld.find((entry) => entry['@type'] === 'ItemList').numberOfItems, conflicts);
+  if (wars.candidateVersion) {
+    assert.match(page, new RegExp(`candidate release ${wars.candidateVersion.replace(/\./g, '\\.')}`));
+  }
+  assert.doesNotMatch(page, /candidate release ,/, 'a snapshot without a release version leaves no gap');
+  assert.match(hub, new RegExp(`<p data-how-many-wars-link>[^<]*${counted}: <a href="/crises/how-many-wars/">`));
+  return 'counted';
+}
+
+// Asserts /tools/live-military-flights/ against the snapshot the corpus was
+// built from, and returns which branch the page rendered.
+function assertMilitaryFlightsAnswer(outDir, snapshot) {
+  const page = read(outDir, 'tools/live-military-flights/index.html');
+  const title = page.match(/<title>([^<]*)<\/title>/)[1];
+  const description = decodeHtmlAttribute(page.match(/<meta name="description" content="([^"]*)">/)[1]);
+  const lede = decodeHtmlAttribute(page.match(/<p class="lede answer" data-military-flights-answer>([^<]*)<\/p>/)[1]);
+  const lastmod = page.match(/<meta name="lastmod" content="([^"]+)">/)[1];
+  const ld = jsonLdObjects(page);
+  const webPage = ld.find((entry) => entry['@type'] === 'WebPage');
+  assert.match(page, /<h1>Where can I see live military flights\?<\/h1>/);
+  assert.ok([...title].length <= 60, title);
+  assert.ok(description.length <= 160, description);
+  assert.equal(webPage.dateModified, lastmod);
+  assert.deepEqual(ld.filter((entry) => entry.dateModified && entry.dateModified !== lastmod), []);
+  const faq = ld.find((entry) => entry['@type'] === 'FAQPage');
+  const shownFaq = [...page.matchAll(/<details data-answer-faq><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)]
+    .map(([, question, answer]) => [decodeHtmlAttribute(question), decodeHtmlAttribute(answer)]);
+  assert.deepEqual(faq.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]), shownFaq);
+  assert.equal(shownFaq[0][0], 'Where can I see live military flights?');
+  assert.ok(shownFaq.some(([question, answer]) => question === 'Can I see every military aircraft?' && answer.startsWith('No.')));
+  // The answer names where to look before any figure, on both branches.
+  assert.match(lede, /^You can watch military flights live on the World Monitor map/);
+  const where = page.match(/<ul data-military-flights-where>([\s\S]*?)<\/ul>/)[1];
+  const dashboard = new URL(decodeHtmlAttribute(where.match(/href="([^"]*\/dashboard[^"]*)"/)[1]));
+  assert.equal(dashboard.pathname, '/dashboard');
+  assert.deepEqual(dashboard.searchParams.get('layers').split(','), ['military']);
+  assert.match(where, /href="\/tools\/airspace-disruption-checker\/"/);
+  assert.match(where, /<code>get_global_air_activity<\/code>/);
+  // adsb.lol data is ODbL: every rendering credits it with the licence and link.
+  assert.match(page, /<a href="https:\/\/adsb\.lol\/">adsb\.lol<\/a>, made available under the <a href="https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/">Open Database License \(ODbL\) 1\.0<\/a>/);
+  assert.match(page, /href="\/tools\/"/, 'the page links back to the tools hub');
+  const reading = snapshot.militaryAir;
+  const shownTimes = [...page.matchAll(/<time datetime="([^"]+)"/g)].map((match) => match[1]);
+  if (!(reading?.coverage === 'global' && reading.total > 0
+    && snapshot.capturedAtMs - Date.parse(reading.capturedAt) <= 14 * 86_400_000)) {
+    assert.match(lede, /This page states no worldwide count this week: the weekly snapshot holds no worldwide reading from the last 14 days\./);
+    assert.doesNotMatch(page, /data-military-count/);
+    assert.equal(title, 'Where to See Live Military Flights | World Monitor');
+    assert.deepEqual([...new Set(shownTimes)], [lastmod]);
+    return 'withheld';
+  }
+  assert.ok(title.includes(`${reading.total} Tracked`), title);
+  assert.ok(description.includes(`${reading.total} military aircraft`), description);
+  assert.match(page, new RegExp(`<data data-military-count value="${reading.total}">`));
+  assert.deepEqual([...new Set(shownTimes)].sort(), [lastmod, reading.capturedAt].sort());
+  assert.equal([...page.matchAll(/<tr data-military-type>/g)].length, Object.keys(reading.byType).length);
+  assert.equal([...page.matchAll(/<tr data-military-theater>/g)].length, reading.theaters.length);
+  if (reading.theaters.length > 0) {
+    assert.match(page, /Regions overlap/, 'the page says theater rows do not add up to the total');
+  } else {
+    assert.doesNotMatch(page, /data-military-theaters/, 'no region rows means no region table');
+  }
+  return 'stated';
+}
+
+// The figures the free OSINT page states, in the order it lists them. Each is
+// a registry fact the other answer pages already publish, never a new number.
+const FREE_OSINT_FIGURE_IDS = ['active-wars', 'chokepoints-disrupted', 'hormuz-status', 'military-air'];
+
+// Asserts /tools/free-osint-tool/ against the snapshot the corpus was built
+// from, and returns which branch the page rendered.
+function assertFreeOsintAnswer(outDir, snapshot) {
+  const page = read(outDir, 'tools/free-osint-tool/index.html');
+  const title = page.match(/<title>([^<]*)<\/title>/)[1];
+  const description = decodeHtmlAttribute(page.match(/<meta name="description" content="([^"]*)">/)[1]);
+  const lede = decodeHtmlAttribute(page.match(/<p class="lede answer" data-free-osint-answer>([^<]*)<\/p>/)[1]);
+  const lastmod = page.match(/<meta name="lastmod" content="([^"]+)">/)[1];
+  const ld = jsonLdObjects(page);
+  const webPage = ld.find((entry) => entry['@type'] === 'WebPage');
+  assert.match(page, /<h1>Is there a free OSINT tool\?<\/h1>/);
+  assert.equal(title, 'Is There a Free OSINT Tool? World Monitor, for World Events');
+  assert.ok([...title].length <= 60, title);
+  assert.ok(description.length <= 160, description);
+  assert.equal(webPage.dateModified, lastmod);
+  assert.deepEqual(ld.filter((entry) => entry.dateModified && entry.dateModified !== lastmod), []);
+  const faq = ld.find((entry) => entry['@type'] === 'FAQPage');
+  const shownFaq = [...page.matchAll(/<details data-answer-faq><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)]
+    .map(([, question, answer]) => [decodeHtmlAttribute(question), decodeHtmlAttribute(answer)]);
+  assert.deepEqual(faq.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]), shownFaq);
+  assert.deepEqual(shownFaq[0], ['Is there a free OSINT tool?', lede]);
+  // "Which AI is best" gets a sourcing answer, never a ranking of models.
+  const ai = shownFaq.find(([question]) => question === 'Which AI is best for OSINT?');
+  assert.ok(ai, 'the page answers the AI question');
+  assert.doesNotMatch(ai[1], /\b(?:is|are) the best\b/i);
+  assert.ok(ai[1].includes(`up to ${FREE_ACCOUNT_CALLS_PER_DAY} tool calls a day`), ai[1]);
+  assert.match(ai[1], /source and a date/);
+  // The answer names World Monitor and the snapshot day in its first sentence,
+  // and says plainly which kind of OSINT it does not do.
+  const day = new Date(`${snapshot.capturedAt}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+  const firstSentence = lede.match(/^Yes\. (.*?\.)(?= [A-Z]|$)/)[1];
+  assert.ok(firstSentence.startsWith(`As of ${day}, World Monitor is a free, open-source (AGPL-3.0) OSINT dashboard for world events`), firstSentence);
+  assert.match(lede, /no account/);
+  assert.match(lede, /It does not look up people, usernames, email addresses or domains\./);
+  assert.equal(new URL(decodeHtmlAttribute(page.match(/<ul data-free-osint-free>[\s\S]*?href="([^"]*)"/)[1])).pathname, '/dashboard', 'the page links the free dashboard');
+  assert.match(page, /href="\/docs\/mcp-quickstart"/);
+  assert.match(page, /href="https:\/\/github\.com\/koala73\/worldmonitor"/);
+  assert.match(page, /href="\/tools\/"/, 'the page links back to the tools hub');
+  const livePulse = snapshot;
+  const activeWars = normalizeActiveWars(snapshot.activeWars, snapshot.capturedAt);
+  const facts = FREE_OSINT_FIGURE_IDS.map((id) => answerFact(id, { livePulse, activeWars })).filter(Boolean);
+  const shownFigures = [...page.matchAll(/<li data-osint-figure><a href="([^"]+)">([^<]*)<\/a>: ([^<]*) \(<time datetime="([^"]+)">/g)]
+    .map(([, href, label, value, asOf]) => ({ href, label: decodeHtmlAttribute(label), value: decodeHtmlAttribute(value), asOf }));
+  assert.deepEqual(shownFigures, facts.map((fact) => ({ href: fact.path, label: fact.label, value: fact.value, asOf: fact.asOf })));
+  const wars = facts.find((fact) => fact.id === 'active-wars');
+  if (!wars) {
+    assert.doesNotMatch(lede, /armed conflict/);
+    return facts.length === 0 ? 'withheld' : 'partial';
+  }
+  assert.ok(lede.includes(`Its weekly snapshot counts ${wars.value}`), lede);
+  assert.ok(description.includes(`${wars.value} in ${new Date(`${wars.asOf}-01T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' })}.`), description);
+  assert.doesNotMatch(description, /this week/i, 'the UCDP count is monthly');
+  return 'stated';
+}
 
 describe('crawlable corpus generator', () => {
   it('rejects an invalid authored topic target before replacing generated pages', async () => {
@@ -2428,7 +2632,9 @@ describe('crawlable corpus generator', () => {
         manifest.sections.crises.count,
         JSON.parse(read(repoRoot, 'shared/crawlable-crises.json')).length,
       );
-      assert.equal(manifest.sections.tools.count, 3 + LIVE_TOPIC_PAGES.length);
+      // The three live tools, the two answer pages (military flights, free
+      // OSINT tool) and the topic pages.
+      assert.equal(manifest.sections.tools.count, 5 + LIVE_TOPIC_PAGES.length);
       assert.equal(manifest.sections.research.count, 1);
       assert.equal(manifest.sections.useCases.count, 12);
       assert.equal(manifest.sections.accuracy.count, 1);
@@ -2466,6 +2672,7 @@ describe('crawlable corpus generator', () => {
         ...manifest.sections.chokepoints.routes,
         manifest.sections.crises.index,
         ...manifest.sections.crises.routes,
+        manifest.sections.howManyWars.index,
         manifest.sections.tools.index,
         ...manifest.sections.tools.routes,
         manifest.sections.research.index,
@@ -4733,12 +4940,60 @@ describe('crawlable corpus generator', () => {
 
       const hormuz = read(outDir, 'chokepoints/strait-of-hormuz/index.html');
       assert.match(hormuz, /<h1>Is the Strait of Hormuz open\?<\/h1>/);
-      // The heading keeps the open/closed query; the title and description
-      // carry the other question the reading answers, ships per day against
-      // normal. Search engines returned this page for neither phrasing of the
-      // count question while the title asked only whether the strait is open.
-      assert.match(hormuz, /<title>Strait of Hormuz Ships per Day vs Normal \| World Monitor<\/title>/);
-      assert.match(hormuz, /<meta name="description" content="How many ships cross the Strait of Hormuz today\? IMF PortWatch daily transits against the year-earlier normal/);
+      // The heading keeps the open/closed query. The title and description
+      // answer it from the published reading (the traffic band, the share of
+      // the year-earlier level and its PortWatch day) and keep the ship-count
+      // words (#11421): engines cited pages with the answer in the title ahead
+      // of this one (#11509). Asserted against the frozen pulse, not pinned.
+      const hormuzPulse = clock.livePulse.chokepoints?.hormuz_strait ?? null;
+      const hormuzTitle = hormuz.match(/<title>([^<]*)<\/title>/)[1];
+      const hormuzDescription = hormuz.match(/<meta name="description" content="([^"]*)">/)[1];
+      if (chokepointAnswerHead({ displayName: 'Strait of Hormuz', pulse: hormuzPulse }) === null) {
+        assert.equal(hormuzTitle, 'Strait of Hormuz Ships per Day vs Normal | World Monitor');
+        assert.match(hormuzDescription, /^How many ships cross the Strait of Hormuz today\? IMF PortWatch daily transits against the year-earlier normal/);
+      } else {
+        const portwatchDay = formatPortwatchDay(hormuzPulse.officialLatestDate);
+        const titleMatch = hormuzTitle.match(/^Strait of Hormuz \(([A-Z][a-z]{2} \d{1,2})\): (Severely Restricted|Restricted|Reduced|Steady), Ships (\d+(?:\.\d)?%) of Normal$/);
+        assert.ok(titleMatch, `Hormuz title states band, share and day: ${hormuzTitle}`);
+        assert.equal(titleMatch[1], portwatchDay.replace(/, \d{4}$/, ''));
+        assert.ok(hormuzTitle.indexOf(')') < 60, 'the day survives a 60-character cut');
+        const descriptionMatch = hormuzDescription.match(/^(Severely restricted|Restricted|Reduced|Steady): Strait of Hormuz ships per day were (\d+(?:\.\d)?%) of normal in the (?:seven|7) days to ([A-Z][a-z]{2} \d{1,2}, \d{4}) \(IMF PortWatch[^)]*\)\. .*?(\d+(?:\.\d)?)(?:\/100| of 100) \((Red|Yellow|Green)\)/);
+        assert.ok(descriptionMatch, `Hormuz description states band, share, day and score: ${hormuzDescription}`);
+        assert.ok(hormuzDescription.length >= 155 && hormuzDescription.length <= 160, hormuzDescription);
+        const [, band, share, day, score, scoreBand] = descriptionMatch;
+        assert.equal(band.toLowerCase(), titleMatch[2].toLowerCase());
+        assert.equal(share, titleMatch[3]);
+        assert.equal(day, portwatchDay);
+        assert.equal(Number(score), Number(hormuzPulse.disruptionScore));
+        assert.equal(scoreBand, hormuzPulse.status);
+        // The head and the answer under the H1 state the same reading.
+        const lede = hormuz.match(/<p class="lede answer" data-chokepoint-open-status>([^<]*)<\/p>/)[1];
+        assert.ok(lede.startsWith(`${band}: traffic through the Strait of Hormuz was ${share} of its year-earlier level in the seven published days to ${day}`), lede);
+        for (const [attribute, key] of [['property', 'og:title'], ['name', 'twitter:title']]) {
+          assert.equal(hormuz.match(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)">`))[1], hormuzTitle, key);
+        }
+        for (const [attribute, key] of [['property', 'og:description'], ['name', 'twitter:description']]) {
+          assert.equal(hormuz.match(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)">`))[1], hormuzDescription, key);
+        }
+        // The WebPage is dated by the reading it states, the day the page shows.
+        const webPage = jsonLdObjects(hormuz).find((entry) => entry['@type'] === 'WebPage');
+        const shownDay = hormuz.match(/<time data-live-updated datetime="([^"]+)"/)[1].slice(0, 10);
+        assert.equal(webPage.dateModified, String(hormuzPulse.asOf).slice(0, 10));
+        assert.equal(webPage.dateModified, shownDay);
+        assert.equal(webPage.description, hormuzDescription);
+        // The middleware rewrites this head from the request-time reading; it
+        // must find every tag it replaces in the page the corpus writes.
+        assert.match(hormuz, new RegExp(`${CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE}="true"`));
+        const requestDay = new Date(Date.parse(hormuzPulse.asOf) + 86_400_000).toISOString().slice(0, 10);
+        const rewritten = replaceChokepointAnswerHead(hormuz, { title: 'T', description: 'D', dateModified: requestDay });
+        assert.ok(rewritten, 'the built Hormuz head can be rewritten by the middleware');
+        assert.match(rewritten, /<title>T<\/title>/);
+        assert.equal(jsonLdObjects(rewritten).find((entry) => entry['@type'] === 'WebPage').dateModified, requestDay);
+        // The guard's refusal cases run on a fixed page in
+        // tests/middleware-live-chokepoint-page.test.mts, whatever this pulse holds.
+      }
+      assert.ok(hormuzDescription.includes('ships'), 'the description keeps the ship-count query words (#11421)');
+      assert.ok(/ships/i.test(hormuzTitle), 'the title keeps the ship-count query words (#11421)');
       const babElMandeb = read(outDir, 'chokepoints/bab-el-mandeb/index.html');
       assert.match(babElMandeb, /<title>Bab el-Mandeb Ship Transits vs a Year Ago \| World Monitor<\/title>/);
       assert.match(babElMandeb, /<meta name="description" content="How many ships cross Bab el-Mandeb today\? IMF PortWatch daily transits against the year-earlier average/);
@@ -4769,7 +5024,6 @@ describe('crawlable corpus generator', () => {
       // (#9115). The exact narrative of every chokepoint page is checked
       // against chokepointEvidenceNarrative further down.
       assert.match(hormuz, /<h2>Is the Strait of Hormuz open right now\?<\/h2>/);
-      const hormuzPulse = clock.livePulse.chokepoints.hormuz_strait;
       const hormuzPassage = hormuz.match(/data-chokepoint-open-status>([^<]*)</)?.[1] ?? '';
       assert.match(
         hormuzPassage,
@@ -5932,6 +6186,39 @@ describe('crawlable corpus generator', () => {
     assert.match(data.lastmod.chokepoints, /^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('answers how many wars there are with a dated count of conflicts by pair of sides (#11509)', async () => {
+    const { outDir } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
+    assertHowManyWarsAnswer(outDir, snapshot);
+  });
+
+  it('answers whether there is a free OSINT tool with dated figures, linked from the tools hub (#11509)', async () => {
+    const { outDir, manifest } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
+    assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'stated', 'the committed snapshot states the war count');
+    assert.ok(manifest.sections.tools.routes.includes('/tools/free-osint-tool/'), 'the sitemap inventory lists the page');
+    assert.match(read(outDir, 'tools/index.html'), /<a class="card" href="\/tools\/free-osint-tool\/">/);
+    // The page states the free-account allowance, so the file that sets it
+    // must move the page's date.
+    assert.ok(
+      ANSWER_PAGE_LASTMOD_PATHS.includes('api/mcp/upgrade-constants.ts'),
+      'the allowance source is a date input for the answer pages',
+    );
+  });
+
+  it('answers where to see live military flights, linked from the tools hub and the airspace checker (#11509)', async () => {
+    const { outDir, manifest } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
+    assertMilitaryFlightsAnswer(outDir, snapshot);
+    assert.ok(manifest.sections.tools.routes.includes('/tools/live-military-flights/'), 'the sitemap inventory lists the page');
+    assert.match(read(outDir, 'tools/index.html'), /<a class="card" href="\/tools\/live-military-flights\/">/);
+    const airspace = read(outDir, 'tools/airspace-disruption-checker/index.html');
+    assert.match(airspace, /href="\/tools\/live-military-flights\/"/);
+    assert.match(airspace, /adsb\.lol and Wingbits/);
+    assert.doesNotMatch(airspace, /OpenSky\/Wingbits/);
+  });
+
+
   it('keeps source category titles within 60 characters and unique', async () => {
     const { outDir, manifest } = await defaultCorpusBuild();
     const titles = new Map();
@@ -6185,8 +6472,106 @@ describe('live-pulse snapshot injection (#7533)', () => {
       const dover = read(outDir, 'chokepoints/dover-strait/index.html');
       assert.doesNotMatch(dover, withheldRe);
       assert.match(dover, /data-chokepoint-official-transits>\d/);
+      // The fixture's December 2025 month is fresh against its capture, so
+      // the answer page states the count whatever the weekly pulse holds.
+      assert.equal(assertHowManyWarsAnswer(outDir, fixture), 'counted');
+      assert.equal(assertFreeOsintAnswer(outDir, fixture), 'stated');
     } finally {
       rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the free OSINT answer and its other figures when the war count is withheld (#11509)', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-free-osint-corpus-'));
+    const pulseDir = mkdtempSync(join(tmpdir(), 'wm-free-osint-pulse-'));
+    try {
+      const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
+      const snapshot = { ...fixture };
+      delete snapshot.activeWars;
+      const pulsePath = join(pulseDir, 'crawlable-live-pulse-fixture.json');
+      writeFileSync(pulsePath, JSON.stringify(snapshot));
+      await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
+      assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'partial');
+      const page = read(outDir, 'tools/free-osint-tool/index.html');
+      assert.match(page, /<li data-osint-figure><a href="\/chokepoints\/">/, 'the chokepoint figure stays');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+      rmSync(pulseDir, { recursive: true, force: true });
+    }
+  });
+
+  it('states the frozen military air count with its exact time, and dates a carried one by its own (#11509)', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-military-air-corpus-'));
+    const pulseDir = mkdtempSync(join(tmpdir(), 'wm-military-air-pulse-'));
+    try {
+      const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
+      // Instants derived from the fixture's capture, so its dates stay owned
+      // by the fixture (#7533). It was captured at 08:21:30 UTC.
+      const instant = (offsetMs) => new Date(fixture.capturedAtMs + offsetMs).toISOString();
+      const captured = instant(90_000);
+      const militaryAir = {
+        attemptedAt: instant(95_000),
+        capturedAt: captured,
+        coverage: 'global',
+        total: 52,
+        byType: { transport: 20, unknown: 14, tanker: 8, special_ops: 6, fighter: 4 },
+        theaters: [{ id: 'baltic-theater', name: 'Baltic Theater', total: 14 }, { id: 'iran-theater', name: 'Iran Theater', total: 9 }],
+        failureCode: '',
+        retained: false,
+      };
+      const pulsePath = join(pulseDir, 'crawlable-live-pulse-fixture.json');
+      const build = async (reading) => {
+        const snapshot = { ...fixture, militaryAir: reading };
+        writeFileSync(pulsePath, JSON.stringify(snapshot));
+        await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
+        assertPulseFixtureShape(snapshot, JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot))));
+        return snapshot;
+      };
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build(militaryAir)), 'stated');
+      const page = read(outDir, 'tools/live-military-flights/index.html');
+      assert.equal(page.match(/<title>([^<]*)<\/title>/)[1], 'Live Military Flights: 52 Tracked on January 15, 2026');
+      const lede = decodeHtmlAttribute(page.match(/data-military-flights-answer>([^<]*)</)[1]);
+      assert.ok(lede.includes('At 08:23 UTC on January 15, 2026, World Monitor tracked 52 military aircraft worldwide in adsb.lol and Wingbits flight-tracking data, leaving out any reported on the ground.'), lede);
+      assert.ok(page.includes(`<time datetime="${captured}">08:23 UTC on January 15, 2026</time>`));
+      assert.match(page, /<td>Special operations<\/td><td><data value="6">6<\/data><\/td>/);
+      assert.doesNotMatch(page, /carried forward/);
+
+      const carried = { ...militaryAir, capturedAt: instant(-7 * 86_400_000), retained: true, failureCode: 'not-global' };
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build(carried)), 'stated');
+      assert.match(read(outDir, 'tools/live-military-flights/index.html'), /carried forward/);
+
+      // Every aircraft can sit outside the posture regions, and the tool omits
+      // regions with none, so a worldwide reading can carry no region rows.
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build({ ...militaryAir, theaters: [] })), 'stated');
+
+      const old = { ...carried, capturedAt: instant(-14 * 86_400_000 - 1) };
+      assert.equal(assertMilitaryFlightsAnswer(outDir, await build(old)), 'withheld');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+      rmSync(pulseDir, { recursive: true, force: true });
+    }
+  });
+
+  it('withholds the war count when the UCDP month is too old for "right now" (#11509)', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-stale-wars-corpus-'));
+    const pulseDir = mkdtempSync(join(tmpdir(), 'wm-stale-wars-pulse-'));
+    try {
+      const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
+      // Three months before the fixture's fresh month ended more than
+      // ACTIVE_WARS_MAX_AGE_DAYS before its capture.
+      const [year, month] = fixture.activeWars.referenceMonth.split('-').map(Number);
+      const staleStart = new Date(Date.UTC(year, month - 4, 1));
+      const referenceMonth = staleStart.toISOString().slice(0, 7);
+      const latestEventDate = new Date(Date.UTC(year, month - 3, 0)).toISOString().slice(0, 10);
+      const stale = { ...fixture, activeWars: { ...fixture.activeWars, referenceMonth, latestEventDate } };
+      assert.equal(normalizeActiveWars(stale.activeWars, stale.capturedAt), null, 'the fixture month is stale');
+      const pulsePath = join(pulseDir, 'crawlable-live-pulse-fixture.json');
+      writeFileSync(pulsePath, JSON.stringify(stale));
+      await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
+      assert.equal(assertHowManyWarsAnswer(outDir, stale), 'withheld');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+      rmSync(pulseDir, { recursive: true, force: true });
     }
   });
 
@@ -6377,6 +6762,8 @@ describe('live-pulse snapshot injection (#7533)', () => {
         SITUATION_CONTENT_VERSION,
         ...SITUATION_PAGE_INPUT_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
         ...COMPARISON_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+        ANSWER_PAGE_CONTENT_VERSION,
+        ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
       ].filter(Boolean).sort().at(-1);
       const pulseDate = !latestOther || latestOther < today ? today : dayAfter(latestOther);
       if (pulseDate !== today) {
@@ -6460,6 +6847,30 @@ describe('live-pulse snapshot injection (#7533)', () => {
               CRISIS_PAGE_CONTENT_VERSION,
             ),
             'crises/index.html',
+          ]],
+          ['howManyWars', [
+            laterDate(
+              pulseDate,
+              ANSWER_PAGE_CONTENT_VERSION,
+              ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+            ),
+            pageFor(manifest.sections.howManyWars.index),
+          ]],
+          ['militaryFlights', [
+            laterDate(
+              pulseDate,
+              ANSWER_PAGE_CONTENT_VERSION,
+              ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+            ),
+            'tools/live-military-flights/index.html',
+          ]],
+          ['freeOsint', [
+            laterDate(
+              pulseDate,
+              ANSWER_PAGE_CONTENT_VERSION,
+              ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(repoRoot, path)),
+            ),
+            'tools/free-osint-tool/index.html',
           ]],
           ['tools', [
             laterDate(
@@ -8737,9 +9148,22 @@ describe('crisis tracker editorial (#8605)', () => {
     );
   });
 
-  it('titles each page with its question and answers it in matching FAQ markup', async () => {
-    const { outDir } = await defaultCorpusBuild();
+  // A pilot page draws its war map when the snapshot the build read carries a
+  // crisisMaps reading for it within the war count's age limit (#11513); every
+  // other page keeps its question title. The expectation comes from that
+  // snapshot, so the committed capture and the fixture each prove their own
+  // state: the first capture with readings failed a test that assumed none.
+  const drawsMap = (snapshot, slug) => {
+    const reading = snapshot.crisisMaps?.[slug];
+    if (!Array.isArray(reading?.events) || reading.events.length === 0) return false;
+    const ageDays = (Date.parse(snapshot.capturedAt) - Date.parse(reading.windowEnd)) / 86_400_000;
+    return ageDays <= MAX_REFERENCE_MONTH_AGE_DAYS;
+  };
+
+  function assertCrisisPageTitles(outDir, snapshot) {
+    const normalized = normalizeCrisisEditorial(editorial, crises);
     const titles = new Set();
+    let maps = 0;
     for (const entry of editorial) {
       const crisis = registry.find((item) => item.slug === entry.slug);
       const window = new Window();
@@ -8747,13 +9171,23 @@ describe('crisis tracker editorial (#8605)', () => {
         window.document.write(read(outDir, `crises/${entry.slug}/index.html`));
         const doc = window.document;
         const title = doc.querySelector('title').textContent;
-        assert.equal(title, crisisPageTitle(entry.question, entry.lastReviewed));
-        assert.ok(title.startsWith(`${entry.question} ${entry.lastReviewed.slice(0, 4)} tracker`), title);
+        const { map } = normalized.get(entry.slug);
+        const expectMap = drawsMap(snapshot, entry.slug);
+        assert.ok(map || !snapshot.crisisMaps?.[entry.slug], `${entry.slug} has a crisisMaps reading but no editorial map view`);
+        assert.equal(doc.querySelector('main [data-crisis-map]') !== null, expectMap, `${entry.slug} draws a map only for its snapshot reading`);
+        if (expectMap) {
+          maps += 1;
+          assert.equal(title, map.pageTitle);
+          assert.equal(doc.querySelector('main h1').textContent, map.heading);
+        } else {
+          assert.equal(title, crisisPageTitle(entry.question, entry.lastReviewed));
+          assert.ok(title.startsWith(`${entry.question} ${entry.lastReviewed.slice(0, 4)} tracker`), title);
+          assert.equal(doc.querySelector('main h1').textContent, entry.question);
+        }
         assert.ok([...title].length <= 60, `${entry.slug} title runs ${[...title].length} characters: ${title}`);
         assert.ok(!titles.has(title), `${entry.slug} repeats a crisis title`);
         titles.add(title);
         assert.equal(doc.querySelector('meta[property="og:title"]').getAttribute('content'), title);
-        assert.equal(doc.querySelector('main h1').textContent, entry.question);
         assert.equal(doc.querySelector('main .eyebrow').textContent, crisis.title);
 
         const visible = [...doc.querySelectorAll('main [data-crisis-faq]')].map((item) => ({
@@ -8777,6 +9211,25 @@ describe('crisis tracker editorial (#8605)', () => {
       } finally {
         window.close();
       }
+    }
+    return maps;
+  }
+
+  it('titles each page with its question, or its map when the capture draws one, and answers it in matching FAQ markup', async () => {
+    const { outDir } = await defaultCorpusBuild();
+    const snapshot = JSON.parse(readFileSync(resolve(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)), 'utf8'));
+    assertCrisisPageTitles(outDir, snapshot);
+  });
+
+  it('titles the fixture\'s mapped pilot page with its map (#11513)', async () => {
+    const fixturePath = join(repoRoot, 'tests/fixtures/crawlable-live-pulse-fixture.json');
+    const fixture = JSON.parse(readFileSync(fixturePath, 'utf8'));
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-crisis-titles-'));
+    try {
+      await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: fixturePath });
+      assert.equal(assertCrisisPageTitles(outDir, fixture), 1, 'the fixture draws exactly its one crisisMaps reading');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
     }
   });
 
