@@ -1111,6 +1111,7 @@ const UNSUBSCRIBE_LIST_COPY = {
   brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
   alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
   marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },
+  discovery_drop: { ask: "Unsubscribe from World Monitor Discovery Drops?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get Discovery Drop emails. Critical alerts and account notices still arrive." },
 } as const;
 
 function unsubscribePage(status: number, title: string, bodyHtml: string): Response {
@@ -1192,6 +1193,48 @@ http.route({
   }),
 });
 
+async function resolveDeliverableChannelsForUser(
+  ctx: ActionCtx,
+  userId: string,
+  deliveryChannels?: Infer<typeof channelTypeValidator>[],
+) {
+  const channels = deliveryChannels === undefined
+    ? await ctx.runQuery(internal.notificationChannels.getChannelsByUserId, { userId })
+    : await ctx.runMutation(internal.notificationChannels.beginChannelDeliveries, {
+      userId,
+      channelTypes: deliveryChannels,
+    });
+
+  // Delivery workers send alert and digest mail to whatever this returns.
+  // Drop email channels whose address bounced, complained or was suppressed
+  // by an operator, so those sends stop like every other Resend sender.
+  // Email channels also carry pre-signed one-click unsubscribe URLs
+  // (RFC 8058) so the workers never need the signing secret; all are null
+  // when EMAIL_UNSUBSCRIBE_SECRET is unset.
+  const deliverable = [];
+  let unsubscribeUrls: { brief: string | null; alerts: string | null; discovery_drop: string | null } | null = null;
+  for (const channel of channels) {
+    if (channel.channelType === "email" && typeof channel.email === "string" && channel.email
+      && await ctx.runQuery(internal.emailSuppressions.isEmailSuppressed, {
+        email: channel.email,
+        purpose: "transactional",
+      })) {
+      continue;
+    }
+    if (channel.channelType === "email") {
+      unsubscribeUrls ??= {
+        brief: await buildUnsubscribeUrl(userId, "brief"),
+        alerts: await buildUnsubscribeUrl(userId, "alerts"),
+        discovery_drop: await buildUnsubscribeUrl(userId, "discovery_drop"),
+      };
+      deliverable.push({ ...channel, unsubscribeUrls });
+      continue;
+    }
+    deliverable.push(channel);
+  }
+  return deliverable;
+}
+
 http.route({
   path: "/relay/channels",
   method: "POST",
@@ -1199,7 +1242,7 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
 
-    const body = await parseJsonObjectBody<{ userId?: string; deliveryChannels?: unknown }>(request);
+    const body = await parseJsonObjectBody<{ userId?: string; deliveryChannels?: unknown; forAlerts?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -1219,40 +1262,22 @@ http.route({
       || deliveryChannels.length > CHANNEL_TYPES.size || !deliveryChannels.every(isChannelType))) {
       return Response.json({ error: "INVALID_DELIVERY_CHANNELS" }, { status: 400 });
     }
-    const channels = deliveryChannels === undefined
-      ? await ctx.runQuery(internal.notificationChannels.getChannelsByUserId, { userId: body.userId })
-      : await ctx.runMutation(internal.notificationChannels.beginChannelDeliveries, {
-        userId: body.userId, channelTypes: deliveryChannels,
-      });
+    const alertsEmailOptedOut = body.forAlerts === true
+      ? await ctx.runQuery(internal.investigations.isAlertsEmailOptedOut, { userId: body.userId })
+      : false;
+    const effectiveChannels = alertsEmailOptedOut && deliveryChannels !== undefined
+      ? deliveryChannels.filter((c) => c !== "email")
+      : deliveryChannels;
+    const deliverable = await resolveDeliverableChannelsForUser(
+      ctx,
+      body.userId,
+      effectiveChannels,
+    );
+    const filtered = alertsEmailOptedOut
+      ? deliverable.filter((c) => c.channelType !== "email")
+      : deliverable;
 
-    // Delivery workers send alert and digest mail to whatever this returns.
-    // Drop email channels whose address bounced, complained or was suppressed
-    // by an operator, so those sends stop like every other Resend sender.
-    // Email channels also carry pre-signed one-click unsubscribe URLs
-    // (RFC 8058) so the workers never need the signing secret; both are null
-    // when EMAIL_UNSUBSCRIBE_SECRET is unset.
-    const deliverable = [];
-    let unsubscribeUrls: { brief: string | null; alerts: string | null } | null = null;
-    for (const channel of channels) {
-      if (channel.channelType === "email" && typeof channel.email === "string" && channel.email
-        && await ctx.runQuery(internal.emailSuppressions.isEmailSuppressed, {
-          email: channel.email,
-          purpose: "transactional",
-        })) {
-        continue;
-      }
-      if (channel.channelType === "email") {
-        unsubscribeUrls ??= {
-          brief: await buildUnsubscribeUrl(body.userId, "brief"),
-          alerts: await buildUnsubscribeUrl(body.userId, "alerts"),
-        };
-        deliverable.push({ ...channel, unsubscribeUrls });
-        continue;
-      }
-      deliverable.push(channel);
-    }
-
-    return new Response(JSON.stringify(deliverable), {
+    return new Response(JSON.stringify(filtered), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -2541,9 +2566,21 @@ const PRO_BUSINESS_UPGRADE_REFUSALS = new Set([
 ]);
 
 /** Runs one plan change and maps its typed refusals for the edge route. */
+function isNotSwitchableResult(result: unknown): result is { kind: "not_switchable"; reason: string } {
+  return typeof result === "object" && result !== null
+    && (result as { kind?: unknown }).kind === "not_switchable"
+    && typeof (result as { reason?: unknown }).reason === "string";
+}
+
 async function planChangeRelayResponse(label: string, run: () => Promise<unknown>): Promise<Response> {
   try {
-    return Response.json(await run(), { status: 200 });
+    const result = await run();
+    // /pro and MCP read "no Pro to switch" as the 409 refusal it was before
+    // the action returned it as a value.
+    if (isNotSwitchableResult(result)) {
+      return Response.json({ error: result.reason }, { status: 409 });
+    }
+    return Response.json(result, { status: 200 });
   } catch (err) {
     const code = extractConvexErrorCode(err);
     if (code && PRO_BUSINESS_UPGRADE_REFUSALS.has(code)) {
@@ -3398,23 +3435,40 @@ async function internalSharedSecretUnauthorized(request: Request): Promise<boole
 }
 
 function investigationErrorResponse(err: unknown): Response {
-  const code = extractConvexErrorCode(err);
-  if (code === "FORBIDDEN_RETRACTION") {
-    return intelJson({ error: code }, 403);
+  const parsed = parseConvexErrorData(err);
+  const parsedObj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  const code = extractConvexErrorCode(err) ?? (typeof parsedObj?.kind === "string" ? parsedObj.kind : null);
+  const message = typeof parsedObj?.message === "string" ? parsedObj.message : undefined;
+  if (
+    code === "FORBIDDEN_RETRACTION" ||
+    code === "ENTITLEMENT_REQUIRED" ||
+    code === "ACCOUNT_DELETION_IN_PROGRESS"
+  ) {
+    return intelJson({ error: code, ...(message ? { message } : {}) }, 403);
   }
   if (
     code === "INVALID_INVESTIGATION_TRANSITION" ||
     code === "INVALID_SENSOR_SPEC" ||
     code === "INVALID_SENSOR_STATUS" ||
+    code === "INVALID_INVESTIGATION_ID" ||
+    code === "INVALID_CLIENT_REQUEST_ID" ||
+    code === "INVALID_REASON_CODE" ||
+    code === "INVESTIGATION_NOT_SUBSCRIBABLE" ||
+    code === "INVESTIGATION_NOT_VOTABLE" ||
+    code === "INVESTIGATION_NOT_PINNABLE" ||
     (err instanceof Error && err.message.includes("ArgumentValidationError"))
   ) {
-    return intelJson({ error: code ?? "INVALID_BODY" }, 400);
+    return intelJson({ error: code ?? "INVALID_BODY", ...(message ? { message } : {}) }, 400);
   }
   if (code === "INVESTIGATION_NOT_FOUND") {
-    return intelJson({ error: code }, 404);
+    return intelJson({ error: code, ...(message ? { message } : {}) }, 404);
   }
-  if (code === "SENSOR_SOURCE_CONFLICT" || code === "STALE_CONDITION_REVISION") {
-    return intelJson({ error: code }, 409);
+  if (
+    code === "SENSOR_SOURCE_CONFLICT" ||
+    code === "STALE_CONDITION_REVISION" ||
+    code === "SUBSCRIPTION_LIMIT_REACHED"
+  ) {
+    return intelJson({ error: code, ...(message ? { message } : {}) }, 409);
   }
   const msg = err instanceof Error ? err.message : "investigation relay failed";
   return intelJson({ error: msg }, 500);
@@ -3681,6 +3735,114 @@ http.route({
 });
 
 http.route({
+  path: "/relay/investigations/drop-targets",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["delivery"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<{ userIds?: unknown; userId?: unknown }>(request);
+    if (!body) {
+      return intelJson({ error: "INVALID_JSON" }, 400);
+    }
+    const now = Date.now();
+    let candidateUserIds: string[];
+    if (body.userId !== undefined) {
+      if (typeof body.userId !== "string" || !body.userId.trim()) {
+        return intelJson({ error: "INVALID_USER_ID" }, 400);
+      }
+      candidateUserIds = [body.userId.trim()];
+    } else if (Array.isArray(body.userIds)) {
+      candidateUserIds = body.userIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+    } else if (body.userIds !== undefined) {
+      return intelJson({ error: "INVALID_USER_IDS" }, 400);
+    } else {
+      candidateUserIds = await collectPages<string>((cursor) =>
+        ctx.runQuery((internal as any).alertRules.listPaidUserIds, { cursor, now }),
+      );
+    }
+
+    const recipients: Array<{
+      userId: string;
+      email: string;
+      countries: string[];
+      variant: string;
+      unsubscribeUrl: string | null;
+    }> = [];
+    for (let i = 0; i < candidateUserIds.length; i += 50) {
+      const batch = await ctx.runQuery(internal.investigations.resolveDiscoveryDropTargetsBatch, {
+        userIds: candidateUserIds.slice(i, i + 50),
+        now,
+      });
+      for (const target of batch) {
+        recipients.push({
+          ...target,
+          unsubscribeUrl: await buildUnsubscribeUrl(target.userId, "discovery_drop"),
+        });
+      }
+    }
+    return intelJson({ recipients }, 200);
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/tripwire-subscribers",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["delivery"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<{ investigationId?: unknown }>(request);
+    if (!body) {
+      return intelJson({ error: "INVALID_JSON" }, 400);
+    }
+    if (typeof body.investigationId !== "string" || !body.investigationId.trim()) {
+      return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+    }
+    const now = Date.now();
+    const investigationId = body.investigationId.trim();
+    const policies = await collectPages<{
+      userId: string;
+      emailOptedOut: boolean;
+      quietPolicy: {
+        quietHoursEnabled: boolean;
+        quietHoursStart?: number;
+        quietHoursEnd?: number;
+        quietHoursTimezone?: string;
+        quietHoursOverride?: string;
+        variant?: string;
+      } | null;
+    }>((cursor) =>
+      ctx.runQuery(internal.investigations.listTripwireSubscribers, {
+        investigationId,
+        now,
+        cursor,
+      }),
+    );
+    const allChannelTypes = channelTypeValidator.members.map((m) => m.value);
+    const nonEmailChannelTypes = allChannelTypes.filter((ch) => ch !== "email");
+    const seenUsers = new Set<string>();
+    const subscribers = [];
+    for (const sub of policies) {
+      if (seenUsers.has(sub.userId)) continue;
+      seenUsers.add(sub.userId);
+      const deliveryChannelTypes = sub.emailOptedOut ? nonEmailChannelTypes : allChannelTypes;
+      const deliverable = await resolveDeliverableChannelsForUser(ctx, sub.userId, deliveryChannelTypes);
+      const channels = sub.emailOptedOut
+        ? deliverable.filter((ch) => ch.channelType !== "email")
+        : deliverable;
+      if (channels.length > 0) {
+        subscribers.push({
+          userId: sub.userId,
+          emailOptedOut: sub.emailOptedOut,
+          quietPolicy: sub.quietPolicy,
+          channels,
+        });
+      }
+    }
+    return intelJson({ subscribers }, 200);
+  }),
+});
+
+http.route({
   path: "/api/internal-investigations-query",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
@@ -3725,6 +3887,277 @@ http.route({
     } catch (err) {
       return investigationErrorResponse(err);
     }
+  }),
+});
+
+http.route({
+  path: "/relay/investigations/action",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authErr = await authorizeTenantRelay(request, ["gateway"]);
+    if (authErr) return authErr;
+    const body = await parseJsonObjectBody<Record<string, unknown>>(request);
+    if (!body) return intelJson({ error: "INVALID_JSON" }, 400);
+
+    const action = typeof body.action === "string" ? body.action : "";
+    const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+    if (!userId) return intelJson({ error: "MISSING_USER_ID" }, 400);
+
+    try {
+      if (action === "subscribe_tripwire") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        const result = await ctx.runMutation(internal.investigations.subscribeTripwire, {
+          userId,
+          investigationId: body.investigationId,
+          ...(typeof body.clientRequestId === "string" ? { clientRequestId: body.clientRequestId } : {}),
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "unsubscribe_tripwire") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        const result = await ctx.runMutation(internal.investigations.unsubscribeTripwire, {
+          userId,
+          investigationId: body.investigationId,
+          ...(typeof body.clientRequestId === "string" ? { clientRequestId: body.clientRequestId } : {}),
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "vote") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        if (body.verdict !== "signal" && body.verdict !== "slop") {
+          return intelJson({ error: "INVALID_VERDICT" }, 400);
+        }
+        if (body.voterKind !== "human" && body.voterKind !== "agent") {
+          return intelJson({ error: "INVALID_VOTER_KIND" }, 400);
+        }
+        const clientRequestId = typeof body.clientRequestId === "string" && body.clientRequestId.trim()
+          ? body.clientRequestId.trim()
+          : `vote-${Date.now()}`;
+        const result = await ctx.runMutation(internal.investigations.voteInvestigation, {
+          userId,
+          investigationId: body.investigationId,
+          voterKind: body.voterKind,
+          verdict: body.verdict,
+          ...(typeof body.reasonCode === "string" ? { reasonCode: body.reasonCode } : {}),
+          clientRequestId,
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "pin") {
+        if (typeof body.investigationId !== "string") {
+          return intelJson({ error: "INVALID_INVESTIGATION_ID" }, 400);
+        }
+        if (typeof body.pinned !== "boolean") {
+          return intelJson({ error: "INVALID_PINNED" }, 400);
+        }
+        const variant = typeof body.variant === "string" && body.variant.trim() ? body.variant.trim() : "full";
+        if (!isPreferenceVariant(variant)) {
+          return intelJson({ error: "INVALID_VARIANT" }, 400);
+        }
+        const result = await ctx.runMutation(internal.userPreferences.setPinnedInvestigation, {
+          userId,
+          variant,
+          investigationId: body.investigationId,
+          pinned: body.pinned,
+          ...(typeof body.clientRequestId === "string" ? { clientRequestId: body.clientRequestId } : {}),
+        });
+        return intelJson(result, 200);
+      }
+
+      if (action === "user_state") {
+        const variant = typeof body.variant === "string" && body.variant.trim() ? body.variant.trim() : "full";
+        if (!isPreferenceVariant(variant)) {
+          return intelJson({ error: "INVALID_VARIANT" }, 400);
+        }
+        const result = await ctx.runQuery(internal.investigations.getUserInvestigationState, {
+          userId,
+          variant,
+        });
+        return intelJson(result, 200);
+      }
+
+      return intelJson({ error: "INVALID_ACTION" }, 400);
+    } catch (err) {
+      return investigationErrorResponse(err);
+    }
+  }),
+});
+
+/**
+ * Authorizes calls to the owner-only internal MCP bridge routes using
+ * dedicated `CONVEX_INTERNAL_MCP_SECRET`, explicitly rejecting equality with
+ * `CONVEX_SERVER_SHARED_SECRET` or `RELAY_SHARED_SECRET` so a leaked general
+ * server secret can never reach admin/readout MCP routes.
+ */
+async function authorizeInternalMcp(request: Request): Promise<Response | null> {
+  const provided = /^Bearer\s+(\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const deny = () =>
+    Response.json(
+      { error: "UNAUTHORIZED" },
+      { status: 401, headers: { "Cache-Control": "no-store, no-transform" } },
+    );
+  const secret = process.env.CONVEX_INTERNAL_MCP_SECRET;
+  if (!provided || !secret) return deny();
+  const serverSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
+  if (serverSecret && (await timingSafeEqualStrings(secret, serverSecret))) return deny();
+  const relaySecret = process.env.RELAY_SHARED_SECRET;
+  if (relaySecret && (await timingSafeEqualStrings(secret, relaySecret))) return deny();
+  if (!(await timingSafeEqualStrings(provided, secret))) return deny();
+  return null;
+}
+
+function internalMcpJson(payload: unknown, status = 200): Response {
+  return Response.json(payload, {
+    status,
+    headers: { "Cache-Control": "no-store, no-transform" },
+  });
+}
+
+http.route({
+  path: "/api/internal-mcp-readouts",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{
+      action?: string;
+      status?: "active" | "final" | "all";
+      cadence?: "daily" | "weekly" | "all";
+      experimentId?: string;
+      period?: string;
+      date?: string;
+      includeHtml?: boolean;
+    }>(request);
+    if (!body) return internalMcpJson({ error: "INVALID_BODY" }, 400);
+
+    if (body.action === "list_experiments") {
+      const items = await ctx.runQuery(internal.readouts.mcpQueries.listExperimentsWithLatest, {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.cadence ? { cadence: body.cadence } : {}),
+      });
+      return internalMcpJson({ ok: true, experiments: items }, 200);
+    }
+
+    if (body.action === "get_readout") {
+      if (typeof body.experimentId !== "string" || !body.experimentId) {
+        return internalMcpJson({ error: "INVALID_EXPERIMENT_ID" }, 400);
+      }
+      const res = await ctx.runQuery(internal.readouts.mcpQueries.getReadoutByPeriod, {
+        experimentId: body.experimentId,
+        ...(typeof body.period === "string" ? { period: body.period } : {}),
+      });
+      if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+      return internalMcpJson(res, 200);
+    }
+
+    if (body.action === "get_digest") {
+      const res = await ctx.runQuery(internal.readouts.mcpQueries.getDigestForMcp, {
+        ...(typeof body.date === "string" ? { date: body.date } : {}),
+        ...(typeof body.includeHtml === "boolean" ? { includeHtml: body.includeHtml } : {}),
+      });
+      if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+      return internalMcpJson(res, 200);
+    }
+
+    return internalMcpJson({ error: "INVALID_ACTION" }, 400);
+  }),
+});
+
+http.route({
+  path: "/api/internal-mcp-metric",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{
+      metric?: string;
+      startDate?: string;
+      endDate?: string;
+      snapshotDate?: string;
+    }>(request);
+    if (!body || typeof body.metric !== "string") {
+      return internalMcpJson({ error: "INVALID_BODY" }, 400);
+    }
+    const res = await ctx.runAction(internal.readouts.mcpQueries.runClosedMetricQuery, {
+      metric: body.metric,
+      ...(typeof body.startDate === "string" ? { startDate: body.startDate } : {}),
+      ...(typeof body.endDate === "string" ? { endDate: body.endDate } : {}),
+      ...(typeof body.snapshotDate === "string" ? { snapshotDate: body.snapshotDate } : {}),
+    });
+    if (!res.ok) {
+      if (res.kind === "adapter_error") {
+        return internalMcpJson(res, 502);
+      }
+      return internalMcpJson({ error: res.error }, 400);
+    }
+    return internalMcpJson(res, 200);
+  }),
+});
+
+http.route({
+  path: "/api/internal-admin-entitlements",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{ userId?: string; email?: string }>(request);
+    if (!body) return internalMcpJson({ error: "INVALID_BODY" }, 400);
+    const res = await ctx.runQuery(internal.admin.mcpReads.getAdminEntitlementsSummary, {
+      ...(typeof body.userId === "string" ? { userId: body.userId } : {}),
+      ...(typeof body.email === "string" ? { email: body.email } : {}),
+    });
+    if (!res.ok) return internalMcpJson({ error: res.error }, 400);
+    return internalMcpJson(res, 200);
+  }),
+});
+
+http.route({
+  path: "/api/internal-mcp-audit",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = await authorizeInternalMcp(request);
+    if (denied) return denied;
+    const body = await parseJsonObjectBody<{
+      calledAt?: number;
+      tool?: string;
+      outcome?: "ok" | "invalid_args" | "error" | "rate_limited";
+      durationMs?: number;
+      requestId?: string;
+      safeArgs?: Record<string, string>;
+      errorCode?: string;
+    }>(request);
+    if (
+      !body ||
+      typeof body.calledAt !== "number" ||
+      typeof body.tool !== "string" ||
+      typeof body.requestId !== "string" ||
+      typeof body.durationMs !== "number" ||
+      (body.outcome !== "ok" &&
+        body.outcome !== "invalid_args" &&
+        body.outcome !== "error" &&
+        body.outcome !== "rate_limited")
+    ) {
+      return internalMcpJson({ error: "INVALID_BODY" }, 400);
+    }
+    const id = await ctx.runMutation(internal.admin.mcpReads.appendMcpAuditLog, {
+      calledAt: body.calledAt,
+      tool: body.tool,
+      outcome: body.outcome,
+      durationMs: body.durationMs,
+      requestId: body.requestId,
+      ...(body.safeArgs && typeof body.safeArgs === "object" ? { safeArgs: body.safeArgs } : {}),
+      ...(typeof body.errorCode === "string" ? { errorCode: body.errorCode } : {}),
+    });
+    return internalMcpJson({ ok: true, id: String(id) }, 200);
   }),
 });
 

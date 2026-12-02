@@ -1481,6 +1481,12 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/preview-readout-digest.mjs"
+        },
+        {
+          "path": "server/_shared/internal-mcp/readers/resend.ts"
+        },
+        {
           "path": "server/worldmonitor/leads/v1/register-interest.ts"
         },
         {
@@ -3432,6 +3438,9 @@
       "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
       "status": "excluded",
       "references": [
+        {
+          "path": "scripts/lib/discovery-drops.mjs"
+        },
         {
           "path": "src/app/panel-layout.ts"
         },
@@ -6122,6 +6131,9 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/lib/discovery-drops.mjs"
+        },
+        {
           "path": "src/app/panel-layout.ts"
         },
         {
@@ -7052,6 +7064,9 @@
       "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
       "status": "excluded",
       "references": [
+        {
+          "path": "scripts/lib/discovery-drops.mjs"
+        },
         {
           "path": "src/config/variant-meta.ts"
         }
@@ -13827,6 +13842,9 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/lib/discovery-drops.mjs"
+        },
+        {
           "path": "src/app/panel-layout.ts"
         },
         {
@@ -15186,6 +15204,9 @@
         },
         {
           "path": "scripts/sync-sentry-convex-probe-filters.mjs"
+        },
+        {
+          "path": "server/_shared/internal-mcp/readers/sentry.ts"
         }
       ]
     },
@@ -22982,6 +23003,9 @@
         },
         {
           "path": "scripts/github-stars-snapshot.mjs"
+        },
+        {
+          "path": "scripts/lib/discovery-drops.mjs"
         },
         {
           "path": "scripts/lib/email-unsubscribe.cjs"

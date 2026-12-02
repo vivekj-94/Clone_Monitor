@@ -154,6 +154,8 @@ export interface AppContext {
   clustersSettled: boolean;
   resolvedLocation: 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
   activeChokepoint: string | null;
+  /** Transient ?investigation=<id> War Room overlay id; held in memory only without persisting to storage. */
+  activeInvestigationOverlayId: string | null;
   /** A ?country deep link whose brief has not opened yet; the URL keeps it meanwhile. */
   pendingCountryBrief: { code: string; expanded: boolean } | null;
 
@@ -163,6 +165,11 @@ export interface AppContext {
    * checkout/billing/referral/orbital startup helpers strip query params or hash.
    */
   readonly initialMissionPromptUrlEligible?: boolean;
+  /**
+   * True when arrival URL was a /pro or checkout handoff/return flow, captured
+   * before startup helpers strip query params.
+   */
+  readonly initialCheckoutOrProFlow?: boolean;
   readonly PANEL_ORDER_KEY: string;
   readonly PANEL_SPANS_KEY: string;
 }

@@ -6,6 +6,7 @@ import {
   agentFeedbackStatusValidator,
 } from "./lib/agentFeedbackValidators";
 import { signupAlertEpisodeFields, signupPendingNoticeValidator } from "./lib/signupAlertValidators";
+import { readoutRunFields } from "./readouts/types";
 import {
   evidenceItemValidator,
   gateVerdictsValidator,
@@ -1273,6 +1274,7 @@ export default defineSchema({
     blackFridayLaunchWave: v.optional(v.string()),
     blackFridayLaunchWaveAssignedAt: v.optional(v.number()),
     discoveryDropOptOut: v.optional(v.boolean()),
+    alertsEmailOptOut: v.optional(v.boolean()),
     blackFridayLastDayWave: v.optional(v.string()),
     blackFridayLastDayWaveAssignedAt: v.optional(v.number()),
     // About-you answers (what the account uses WorldMonitor for, personal or
@@ -1332,7 +1334,129 @@ export default defineSchema({
     })),
     // When `restoreRuleAfterTrial` ran (whether or not it changed the rule).
     restoredAt: v.optional(v.number()),
-  }).index("by_userId", ["userId"]),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_startedAt", ["startedAt"])
+    .index("by_endsAt", ["endsAt"]),
+
+  // One row per newly signed-up post-launch account enrolled in the signup
+  // lifecycle experiment (#11549). Separate from `users` to avoid OCC on the
+  // hot user document. Cohort assignment persists durably for day 8-30 return
+  // readouts (80% treatment, 20% holdout).
+  lifecycleEnrollments: defineTable({
+    userId: v.string(),
+    cohort: v.union(v.literal("treatment"), v.literal("holdout")),
+    enrolledAt: v.number(),
+    emailVerifiedAt: v.optional(v.number()),
+    verifiedEmail: v.optional(v.string()),
+    d0ShownAt: v.optional(v.number()),
+    d0DismissedAt: v.optional(v.number()),
+    d0Action: v.optional(
+      v.union(
+        v.literal("trial_started"),
+        v.literal("country_followed"),
+        v.literal("dismissed"),
+      ),
+    ),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_cohort_enrolledAt", ["cohort", "enrolledAt"]),
+
+  // One-shot send ledger per (userId, stage) for S0-S4 lifecycle emails (#11549).
+  // Mirrors checkoutRecoveryEmails: `claimed` reserves the send atomically and
+  // holds the immutable retry payload until Resend accepts (`sent`) or the
+  // claim ends (`skipped` / `abandoned`), when `payload` is cleared.
+  lifecycleEmails: defineTable({
+    userId: v.string(),
+    stage: v.union(
+      v.literal("s0"),
+      v.literal("s1"),
+      v.literal("s2"),
+      v.literal("s3"),
+      v.literal("s4"),
+    ),
+    status: v.union(
+      v.literal("held"),
+      v.literal("claimed"),
+      v.literal("sent"),
+      v.literal("skipped"),
+      v.literal("abandoned"),
+    ),
+    claimedAt: v.number(),
+    expiresAt: v.optional(v.number()),
+    attemptAt: v.optional(v.number()),
+    nextAttemptAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    skippedReason: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+        unsubscribeUrl: v.union(v.string(), v.null()),
+      }),
+    ),
+  })
+    .index("by_userId_stage", ["userId", "stage"])
+    .index("by_userId_sentAt", ["userId", "sentAt"])
+    .index("by_status_claimedAt", ["status", "claimedAt"])
+    .index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),
+
+  // One row per ISO week (e.g. `2026-W50`) for weekly signup-lifecycle
+  // experiment readout emails (#11549). Stores the exact first rendered payload
+  // so retries within Resend's 24h idempotency window replay byte-identical
+  // requests, and once sent skips duplicates for the rest of the ISO week.
+  lifecycleReadoutRuns: defineTable({
+    weekKey: v.string(),
+    status: v.union(v.literal("pending"), v.literal("sent"), v.literal("abandoned")),
+    claimedAt: v.number(),
+    sentAt: v.optional(v.number()),
+    resendId: v.optional(v.string()),
+    retryCount: v.optional(v.number()),
+    nextRetryAt: v.optional(v.number()),
+    payload: v.optional(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+      }),
+    ),
+  }).index("by_weekKey", ["weekKey"]),
+
+  // Generic ledger for all experiment/acceptance readouts, daily digests
+  // (experimentId = "__digest__"), and immediate red-event alerts
+  // (experimentId = "__alert__/<specId>"). Adding a new spec needs no schema
+  // or cron edits.
+  readoutRuns: defineTable(readoutRunFields)
+    .index("by_experiment_period", ["experimentId", "period"])
+    .index("by_period", ["period"])
+    .index("by_experiment_evaluatedAt", ["experimentId", "evaluatedAt"])
+    .index("by_experiment_blobsPrunedAt_evaluatedAt", [
+      "experimentId",
+      "blobsPrunedAt",
+      "evaluatedAt",
+    ]),
+
+  // Append-only zero-PII audit log for authenticated owner-only internal MCP
+  // tool calls (`POST /api/internal/mcp`). Stores only allowlisted arg names
+  // and keyed SHA-256 prefixes for any userId/email/query; pruned after 90d.
+  internalMcpAuditLogs: defineTable({
+    calledAt: v.number(),
+    tool: v.string(),
+    outcome: v.union(
+      v.literal("ok"),
+      v.literal("invalid_args"),
+      v.literal("error"),
+      v.literal("rate_limited"),
+    ),
+    durationMs: v.number(),
+    requestId: v.string(),
+    safeArgs: v.optional(v.record(v.string(), v.string())),
+    errorCode: v.optional(v.string()),
+  }).index("by_calledAt", ["calledAt"]),
 
   // One row: the sign-up collapse alarm's episode state (convex/signupHealth.ts).
   // Written only after the alert email is sent, so a failed send retries.
@@ -2291,13 +2415,20 @@ export default defineSchema({
       v.literal("digest"),
       v.literal("discovery_drop"),
       v.literal("checkout_recovery"),
+      v.literal("lifecycle"),
     ),
     eventType: v.union(v.literal("email.opened"), v.literal("email.clicked")),
     emailMessageId: v.optional(v.string()),
     occurredAt: v.number(),
   })
     .index("by_webhookEventId", ["webhookEventId"])
-    .index("by_userId", ["userId", "occurredAt"]),
+    .index("by_userId", ["userId", "occurredAt"])
+    .index("by_userId_kind_eventType_occurredAt", [
+      "userId",
+      "kind",
+      "eventType",
+      "occurredAt",
+    ]),
 
   // Soft-bounce strike log feeding emailSuppressions. One row per address per
   // Resend message that came back as a Transient or Undetermined bounce.
@@ -2491,6 +2622,12 @@ export default defineSchema({
     tripwireDeadline: v.number(),
     tripwireCondition: v.string(),
     retractionReason: v.optional(v.string()),
+    voteTallies: v.optional(v.object({
+      humanSignal: v.number(),
+      humanSlop: v.number(),
+      agentSignal: v.number(),
+      agentSlop: v.number(),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
     resolvedAt: v.optional(v.number()),

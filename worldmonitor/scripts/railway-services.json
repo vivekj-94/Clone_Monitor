@@ -15,6 +15,7 @@
       "data/oref-threat-translations-he-en.json",
       "data/telegram-channels.json",
       "data/x-accounts.json",
+      "scripts/_calendar-date.mjs",
       "scripts/_climate-news-helpers.mjs",
       "scripts/_country-resolver.mjs",
       "scripts/_country-stock-index.mjs",
@@ -291,6 +292,7 @@
       "scripts/lib/crypto.cjs",
       "scripts/lib/email-unsubscribe.cjs",
       "scripts/lib/free-tier-delivery.cjs",
+      "scripts/lib/investigation-tripwire-relay.cjs",
       "scripts/lib/llm-chain.cjs",
       "scripts/lib/llm-model-policy.cjs",
       "scripts/lib/llm-telemetry.cjs",
@@ -395,6 +397,7 @@
       "api/_upstash-json.js",
       "scripts/_digest-markdown.mjs",
       "scripts/clear-delivered-entry.mjs",
+      "scripts/lib/discovery-drops.mjs",
       "scripts/lib/_upstash-pipeline.mjs",
       "scripts/lib/ai-routing-policy.cjs",
       "scripts/lib/brief-compose.mjs",
@@ -784,6 +787,7 @@
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-exchange-transport.mjs",
       "scripts/_cii-risk-cache-keys.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1042,6 +1046,7 @@
     "service": "seed-bundle-health",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-macro-contract.mjs",
       "scripts/_china-news-coverage.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1098,6 +1103,7 @@
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_bundle-turn.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_capital-flow-episodes.mjs",
       "scripts/_china-macro-contract.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1254,6 +1260,7 @@
     "service": "seed-bundle-yield-curves",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
       "scripts/_proxy-utils.cjs",
@@ -1302,6 +1309,7 @@
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-exchange-transport.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
@@ -1618,6 +1626,7 @@
     "entry": "scripts/seed-bundle-resilience-recovery.mjs",
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-bundle-resilience-recovery",
+    "cronSchedule": "0 6 5 * *",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_env-file.mjs",
@@ -1886,6 +1895,7 @@
       "scripts/shared/comtrade-period.mjs",
       "scripts/shared/comtrade-quantity-units.json",
       "scripts/shared/comtrade-reporter-overrides.json",
+      "scripts/shared/comtrade-reporter-coverage.json",
       "scripts/shared/comtrade-strategic-products.json",
       "scripts/shared/country-port-clusters.json",
       "scripts/shared/hormuz-crisis.js",
@@ -1925,6 +1935,7 @@
       "scripts/shared/comtrade-period.mjs",
       "scripts/shared/comtrade-quantity-units.json",
       "scripts/shared/comtrade-reporter-overrides.json",
+      "scripts/shared/comtrade-reporter-coverage.json",
       "scripts/shared/comtrade-strategic-products.json",
       "scripts/shared/comtrade.mjs",
       "scripts/shared/country-port-clusters.json",
@@ -2038,6 +2049,7 @@
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-economy",
     "watchPatterns": [
+      "scripts/_calendar-date.mjs",
       "scripts/_seed-contract.mjs",
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
@@ -2534,6 +2546,7 @@
       "UPSTASH_REDIS_REST_TOKEN"
     ],
     "watchPatterns": [
+      "scripts/_calendar-date.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_csl-sanctions.mjs",
       "scripts/_env-file.mjs",
@@ -2887,12 +2900,13 @@
   {
     "entry": "scripts/seed-investigations.mjs",
     "deployMode": "nixpacks-root-scripts",
-    "lifecycle": "planned",
     "service": "seed-investigations",
     "startCommand": "node seed-investigations.mjs",
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
-      "UPSTASH_REDIS_REST_TOKEN"
+      "UPSTASH_REDIS_REST_TOKEN",
+      "CONVEX_SITE_URL",
+      "RELAY_SHARED_SECRET"
     ],
     "watchPatterns": [
       "scripts/_env-file.mjs",

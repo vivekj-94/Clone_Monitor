@@ -135,24 +135,24 @@ export class ChokepointStripPanel extends Panel {
       </div>
       ${unsafeRawHtml(ATTRIBUTION_FOOTER_CSS, 'static attribution footer CSS constant')}
       <style>
-        .cp-strip-warning { margin: 0 0 6px; color: var(--warning, #f59e0b); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); }
+        .cp-strip-warning { margin: 0 0 6px; color: var(--semantic-elevated-text, var(--semantic-elevated)); font-size: calc(11px * var(--wm-panel-effective-scale, 1)); }
         .cp-strip-wrap { padding: 4px 0; }
         .cp-strip { display: flex; flex-wrap: wrap; gap: 8px; }
         .cp-chip {
           display: flex; align-items: center; gap: 6px;
           padding: 6px 10px;
-          background: rgba(255,255,255,0.04);
-          border: 1px solid rgba(255,255,255,0.08);
-          border-radius: 8px;
+          background: var(--overlay-light);
+          border: 1px solid var(--overlay-medium);
+          border-radius: var(--radius-sm);
           min-width: 120px;
           font-size: calc(11px * var(--wm-panel-effective-scale, 1));
           cursor: default;
         }
         .cp-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
         .cp-chip-body { display: flex; flex-direction: column; line-height: 1.2; }
-        .cp-chip-name { font-weight: 600; color: var(--text, #eee); display: flex; align-items: center; gap: 4px; }
-        .cp-chip-warn { background:#e74c3c;color:#fff;border-radius:9px;padding:0 5px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700; }
-        .cp-chip-flow { color: var(--text-dim, #888); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
+        .cp-chip-name { font-weight: var(--fw-strong); color: var(--text); display: flex; align-items: center; gap: 4px; }
+        .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
+        .cp-chip-flow { color: var(--text-dim); font-size: calc(10px * var(--wm-panel-effective-scale, 1)); }
       </style>
     `);
   }

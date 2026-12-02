@@ -1511,14 +1511,16 @@ describe('CI workflow coverage', () => {
   it('stages the regenerated sitemap and software dates in the weekly pulse PR', () => {
     const pulseWorkflow = read(resolve(workflowsDir, 'crawlable-pulse-refresh.yml'));
     const openPrStep = workflowStepBlock(pulseWorkflow, 'Open the weekly pulse PR');
+    // Every tracked file the rebuild rewrote (sitemap, llms-full, llms.txt,
+    // teasers and both shared software dates), not a hand-kept list (#11629).
     assert.match(
       openPrStep,
-      /git\s+add\s+"\$snapshot_path"\s+public\/sitemap\.xml\s+public\/sitemap-main\.xml\s+public\/llms-full\.txt\s+public\/llms\.txt\s+pro-test\/src\/generated\/teasers\.json\s+pro-test\/welcome\.html\s+pro-test\/index\.html/,
-      'weekly pulse PRs must include the sitemap, llms-full corpus, llms.txt current figures, and both shared software dates',
+      /git add "\$snapshot_path"\n\s+git add --update\n\s+git commit -m "chore\(corpus\): refresh/,
+      'weekly pulse PRs must carry every tracked file the rebuild rewrote',
     );
     assert.match(
       openPrStep,
-      /git commit -m "chore\(corpus\): refresh[^\n]+\n[\s\S]*npm run build:sitemap\n\s+git add public\/sitemap\.xml public\/sitemap-main\.xml\n[\s\S]*git commit -m "chore\(corpus\): align[^\n]+\n[\s\S]*node --import tsx scripts\/build-sitemap\.mjs --check\n\s+git push/,
+      /git commit -m "chore\(corpus\): refresh[^\n]+\n[\s\S]*npm run build:sitemap\n\s+git add --update\n[\s\S]*git commit -m "chore\(corpus\): align[^\n]+\n[\s\S]*node --import tsx scripts\/build-sitemap\.mjs --check\n[\s\S]*git status --porcelain[\s\S]*git push/,
       'publish the sitemap only after regenerating its dates from committed material sources',
     );
   });
@@ -3783,7 +3785,6 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
       'e2e/pro-critical-css-cls.spec.ts',
       'e2e/pro-enterprise-hero.spec.ts',
       'e2e/pro-mobile-overflow.spec.ts',
-      'e2e/pro-hero-animation.spec.ts',
       'e2e/pro-hero-lcp.spec.ts',
       'e2e/pro-pricing-anchor.spec.ts',
       'e2e/pro-pricing-cta-reach.spec.ts',
@@ -3796,7 +3797,7 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
     assert.match(script, / --project=chromium$/);
     assert.deepEqual(script.match(/e2e\/[\w-]+\.spec\.ts/g), specs);
     for (const spec of specs) assert.ok(existsSync(resolve(root, spec)), `${spec} must exist`);
-    for (const single of ['pro-cls', 'pro-overflow', 'pro-hero', 'pro-lcp', 'pro-anchor']) {
+    for (const single of ['pro-cls', 'pro-overflow', 'pro-lcp', 'pro-anchor']) {
       assert.ok(!flat.some((step) => step.run?.includes(`test:e2e:${single}`)), `test:e2e:${single} must run via test:e2e:pro-gates`);
     }
   });

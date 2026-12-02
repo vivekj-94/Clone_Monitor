@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "worldmonitor",
   "displayName": "WorldMonitor",
-  "version": "2.11.9",
-  "description": "Live global intelligence for your agent: source-attributed news, country risk, armed conflict, natural hazards, markets and maritime chokepoints.",
+  "version": "3.0.0",
+  "description": "Live global intelligence for your agent: news, country risk, conflict, military activity, shipping, energy, trade, markets, cyber and natural hazards.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Is shipping through the Strait of Hormuz disrupted right now?",
@@ -16,7 +16,7 @@
     "url": "https://www.worldmonitor.app"
   },
   "homepage": "https://www.worldmonitor.app/docs/gemini-antigravity",
-  "repository": "https://github.com/koala73/worldmonitor",
-  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/koala73/worldmonitor-antigravity",
+  "license": "MIT",
   "keywords": ["geopolitics", "news", "country-risk", "conflict", "natural-disasters", "markets", "shipping", "mcp"]
 }

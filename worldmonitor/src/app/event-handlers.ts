@@ -106,9 +106,14 @@ import {
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
+  getD0PromptDecision,
   isAboutYouCardPresent,
   isPasskeyOfferPresent,
+  isSignupLifecycleOverlayPresent,
+  reportD0PromptDecision,
+  reserveD0Prompt,
   waitForActivationPromptDecision,
+  waitForD0PromptDecision,
 } from '@/services/onboarding-prompt';
 import { detectPlatform, allButtons, buttonsForPlatform } from '@/components/DownloadBanner';
 import type { Platform } from '@/components/DownloadBanner';
@@ -123,7 +128,7 @@ import { t } from '@/services/i18n';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { TvModeController } from '@/services/tv-mode';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import { hasEmbedAccessForAccount, onEntitlementChange } from '@/services/entitlements';
+import { hasEmbedAccessForAccount, isEntitled, onEntitlementChange } from '@/services/entitlements';
 import { evaluateAvailableExportFormats, evaluateExportGate, exportLockToGateReason } from '@/services/gates/export';
 import { primeExportGateActivation } from '@/services/gates/export-resolver';
 import type { DataExportFormat } from '@/services/gates/export-resolver';
@@ -344,6 +349,11 @@ export interface EventHandlerCallbacks {
   mountLiveNewsIfReady?: () => void;
   isFreeTierFallbackActive?: () => boolean;
   focusStorageFacility?: (facilityId: string) => void;
+  openInvestigation?: (investigationId: string, options?: { transient?: boolean }) => void;
+  exitInvestigationOverlay?: () => void;
+  promoteInvestigationOverlayToPinned?: (pinnedInvestigationId?: string) => void;
+  getActiveTabId?: () => string | null;
+  pinInvestigation?: (investigationId: string) => Promise<{ pinned: boolean; pinnedInvestigationIds: string[] }>;
   /**
    * Dashboard focus (#10453). `canUseFocus`: this account may set a focus.
    * `promptForFocus`: open the focus editor on the active tab (the presets
@@ -392,6 +402,11 @@ export class EventHandlerManager implements AppModule {
   private pendingKeyboardSearchOpen = false;
   private readonly mobilePrimaryNav: MobilePrimaryNav;
   private boundPanelCloseHandler: ((e: Event) => void) | null = null;
+  private boundOpenInvestigationHandler: ((e: Event) => void) | null = null;
+  private boundExitInvestigationHandler: (() => void) | null = null;
+  private boundInvestigationPinnedHandler: ((e: Event) => void) | null = null;
+  private boundPinInvestigationRequestHandler: EventListener | null = null;
+  private boundInvestigationAuthPromptHandler: (() => void) | null = null;
   private boundWidgetModifyHandler: ((e: Event) => void) | null = null;
   private boundUndoHandler: ((e: KeyboardEvent) => void) | null = null;
   private boundNotifyForCountryHandler: ((e: Event) => void) | null = null;
@@ -405,6 +420,10 @@ export class EventHandlerManager implements AppModule {
   private missionPresetReturnFocus: HTMLElement | null = null;
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
+  private d0EvaluatedUserIds = new Set<string>();
+  private d0InFlightUserIds = new Set<string>();
+  private authSessionGen = 0;
+  private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
   private exportPanelLoad: Promise<NonNullable<AppContext['exportPanel']>> | null = null;
   private closedPanelStack: string[] = []; // max-items: 20
@@ -619,6 +638,26 @@ export class EventHandlerManager implements AppModule {
       window.removeEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
       this.boundOpenStorageAtlas = null;
     }
+    if (this.boundOpenInvestigationHandler) {
+      window.removeEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
+      this.boundOpenInvestigationHandler = null;
+    }
+    if (this.boundExitInvestigationHandler) {
+      window.removeEventListener('wm:exit-investigation-war-room', this.boundExitInvestigationHandler);
+      this.boundExitInvestigationHandler = null;
+    }
+    if (this.boundInvestigationPinnedHandler) {
+      window.removeEventListener('wm:investigation-pinned', this.boundInvestigationPinnedHandler);
+      this.boundInvestigationPinnedHandler = null;
+    }
+    if (this.boundPinInvestigationRequestHandler) {
+      window.removeEventListener('wm:pin-investigation-request', this.boundPinInvestigationRequestHandler);
+      this.boundPinInvestigationRequestHandler = null;
+    }
+    if (this.boundInvestigationAuthPromptHandler) {
+      window.removeEventListener('wm:investigation-auth-prompt', this.boundInvestigationAuthPromptHandler);
+      this.boundInvestigationAuthPromptHandler = null;
+    }
     this.exitMapFullscreen = null;
     if (this.boundTvKeydownHandler) {
       document.removeEventListener('keydown', this.boundTvKeydownHandler);
@@ -716,6 +755,8 @@ export class EventHandlerManager implements AppModule {
     }
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
+    this.d0EvaluatedUserIds.clear();
+    this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
     this.proGateUnsubscribers = [];
     this.ctx.tvMode?.destroy();
@@ -829,9 +870,121 @@ export class EventHandlerManager implements AppModule {
     };
     window.addEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
 
+    this.boundOpenInvestigationHandler = ((e: CustomEvent<{ investigationId?: string; transient?: boolean }>) => {
+      const investigationId = e.detail?.investigationId?.trim();
+      if (!investigationId) return;
+      this.exitMapFullscreen?.();
+      this.callbacks.openInvestigation?.(investigationId, { transient: e.detail?.transient !== false });
+    }) as EventListener;
+    window.addEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
+
+    this.boundExitInvestigationHandler = () => {
+      this.callbacks.exitInvestigationOverlay?.();
+    };
+    window.addEventListener('wm:exit-investigation-war-room', this.boundExitInvestigationHandler);
+
+    this.boundInvestigationPinnedHandler = ((e: CustomEvent<{
+      investigationId?: string;
+      pinned?: boolean;
+      workspaceTabId?: string | null;
+    }>) => {
+      if (e.detail?.pinned !== true) return;
+      const currentTabId = this.callbacks.getActiveTabId?.() ?? null;
+      if (
+        e.detail?.workspaceTabId !== undefined
+        && e.detail.workspaceTabId !== null
+        && currentTabId !== null
+        && e.detail.workspaceTabId !== currentTabId
+      ) {
+        return;
+      }
+      const pinnedId = e.detail?.investigationId?.trim() || undefined;
+      const config = this.ctx.panelSettings['investigation-war-room'];
+      if (config && !config.enabled) {
+        userSetPanelEnabled(config, true);
+        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+      }
+      const matchesActiveOverlay = Boolean(this.ctx.activeInvestigationOverlayId)
+        && Boolean(pinnedId)
+        && this.ctx.activeInvestigationOverlayId === pinnedId;
+      if (matchesActiveOverlay) {
+        if (this.callbacks.promoteInvestigationOverlayToPinned) {
+          this.callbacks.promoteInvestigationOverlayToPinned(pinnedId);
+        } else {
+          this.ctx.activeInvestigationOverlayId = null;
+          this.applyPanelSettings();
+          this.syncUrlStateIfStarted();
+        }
+      } else {
+        this.applyPanelSettings();
+      }
+      this.ctx.unifiedSettings?.refreshPanelToggles();
+    }) as EventListener;
+    window.addEventListener('wm:investigation-pinned', this.boundInvestigationPinnedHandler);
+
+    this.lastAuthUserId = getAuthState().user?.id ?? null;
+    this.authStateUnsubscribers.push(subscribeAuthState((state) => {
+      const nextUserId = state.user?.id ?? null;
+      if (nextUserId !== this.lastAuthUserId) {
+        this.lastAuthUserId = nextUserId;
+        this.authSessionGen += 1;
+      }
+    }));
+
+    this.boundPinInvestigationRequestHandler = ((e: CustomEvent<{
+      investigationId?: string;
+      onSuccess?: () => void;
+      onError?: () => void;
+      onCancel?: () => void;
+    }>) => {
+      const investigationId = e.detail?.investigationId?.trim();
+      if (!investigationId || !this.callbacks.pinInvestigation) return;
+      const workspaceTabId = this.callbacks.getActiveTabId?.() ?? null;
+      const requestUserId = getAuthState().user?.id ?? null;
+      if (requestUserId !== this.lastAuthUserId) {
+        this.lastAuthUserId = requestUserId;
+        this.authSessionGen += 1;
+      }
+      const requestAuthGen = this.authSessionGen;
+      void this.callbacks.pinInvestigation(investigationId)
+        .then((res) => {
+          if (this.ctx.isDestroyed) return;
+          if (this.authSessionGen === requestAuthGen && (getAuthState().user?.id ?? null) === requestUserId) {
+            window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
+              detail: {
+                investigationId,
+                pinned: res.pinned,
+                pinnedInvestigationIds: res.pinnedInvestigationIds,
+                workspaceTabId,
+              },
+            }));
+          }
+          e.detail?.onSuccess?.();
+        })
+        .catch(() => {
+          if (this.ctx.isDestroyed) return;
+          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) {
+            e.detail?.onCancel?.();
+            return;
+          }
+          e.detail?.onError?.();
+        });
+    }) as EventListener;
+    window.addEventListener('wm:pin-investigation-request', this.boundPinInvestigationRequestHandler);
+
+    this.boundInvestigationAuthPromptHandler = () => {
+      this.ctx.authModal?.open();
+    };
+    window.addEventListener('wm:investigation-auth-prompt', this.boundInvestigationAuthPromptHandler);
+
     // Handle panel close (X) button clicks
     this.boundPanelCloseHandler = ((e: CustomEvent<{ panelId: string }>) => {
       const { panelId } = e.detail;
+
+      if (panelId === 'investigation-war-room' && this.ctx.activeInvestigationOverlayId) {
+        this.callbacks.exitInvestigationOverlay?.();
+        return;
+      }
 
       if (panelId.startsWith('cw-')) {
         if (!window.confirm(t('widgets.confirmDelete'))) return;
@@ -1069,6 +1222,7 @@ export class EventHandlerManager implements AppModule {
       isOrbitalLookupOpen() ||
       isAboutYouCardPresent(document) ||
       isPasskeyOfferPresent(document) ||
+      isSignupLifecycleOverlayPresent(document) ||
       countryBriefOpen ||
       mapPopupOpen ||
       overlayHistory.top() !== null
@@ -1097,6 +1251,36 @@ export class EventHandlerManager implements AppModule {
       !loadStoredMissionPreset() &&
       !isMissionPresetPromptDismissed() &&
       !this.hasStoredCustomLayout();
+    const openMissionAuto = (): void => {
+      if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
+      const mobile = this.ctx.isMobile;
+      const anchor = mobile ? null : document.getElementById('missionPresetBtn');
+      void this.openMissionPresetPopover(anchor, mobile, 'auto');
+    };
+    const evaluateD0Prompt = (): Promise<void> =>
+      this.maybeOpenD0LifecycleOverlay().catch((err) => {
+        reportD0PromptDecision('not-due');
+        console.warn('[signup-lifecycle] could not evaluate D0 prompt', err);
+      });
+
+    let startupD0Ran = false;
+    this.authStateUnsubscribers.push(
+      subscribeAuthState((session) => {
+        if (!startupD0Ran || this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
+        const userId = !session.isPending ? session.user?.id : undefined;
+        if (
+          !userId ||
+          session.user?.role === 'pro' ||
+          isEntitled() ||
+          this.d0EvaluatedUserIds.has(userId) ||
+          this.d0InFlightUserIds.has(userId)
+        ) {
+          return;
+        }
+        void evaluateD0Prompt();
+      }),
+    );
+
     if (shouldPrompt) {
       // Defer the onboarding auto-open to browser idle after first paint so it
       // never competes with load or first-interaction work. Re-check state at
@@ -1107,16 +1291,26 @@ export class EventHandlerManager implements AppModule {
       // swallow the modal's Escape. Skipping costs nothing: an undismissed
       // prompt re-appears on the next load.
       scheduleAfterFirstPaint(() => {
-        if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
-        const mobile = this.ctx.isMobile;
-        const anchor = mobile ? null : document.getElementById('missionPresetBtn');
-        void this.openMissionPresetPopover(anchor, mobile, 'auto');
+        startupD0Ran = true;
+        if (getD0PromptDecision() === 'will-open') return;
+        const auth = getAuthState();
+        if (
+          (!auth.isPending && !auth.user?.id) ||
+          auth.user?.role === 'pro' ||
+          isEntitled()
+        ) {
+          openMissionAuto();
+          return;
+        }
+        void evaluateD0Prompt().then(async () => {
+          const d0 = await waitForD0PromptDecision(ABOUT_YOU_WAIT_MS);
+          if (d0 === 'not-due') openMissionAuto();
+        });
       });
-    }
-    // One onboarding prompt per load: when the mission picker owns a fresh
-    // visitor's first load (desktop or mobile), the About-you card waits.
-    if (!shouldPrompt) {
+    } else {
       scheduleAfterFirstPaint(() => {
+        startupD0Ran = true;
+        void evaluateD0Prompt();
         this.maybeOpenAboutYouCard().catch((err) => {
           console.warn('[about-you] could not open the card', err);
         });
@@ -1124,19 +1318,115 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
-  /**
-   * Open the About-you card when the signed-in account has not answered or
-   * skipped, or owes its one return visit (R19). Waits for auth to settle, the
-   * profile status, and the Pro activation decision, each bounded; any
-   * timeout or unknown abstains until the next load.
-   */
+  private async maybeOpenD0LifecycleOverlay(): Promise<void> {
+    if (
+      this.ctx.isDesktopApp ||
+      getD0PromptDecision() === 'will-open' ||
+      isEntitled() ||
+      isSignupLifecycleOverlayPresent(document)
+    ) {
+      reportD0PromptDecision('not-due');
+      return;
+    }
+    const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
+    // An in-flight attempt already owns the decision for this account; publish nothing here.
+    if (userId && !this.ctx.isDestroyed && this.d0InFlightUserIds.has(userId)) return;
+    if (
+      !userId ||
+      this.ctx.isDestroyed ||
+      this.d0EvaluatedUserIds.has(userId)
+    ) {
+      reportD0PromptDecision('not-due');
+      return;
+    }
+    this.d0InFlightUserIds.add(userId);
+    try {
+      const lifecycle = await import('@/services/signup-lifecycle');
+      if (
+        this.ctx.initialCheckoutOrProFlow ||
+        lifecycle.isCheckoutOrProFlow(window.location) ||
+        isEntitled()
+      ) {
+        this.d0EvaluatedUserIds.add(userId);
+        reportD0PromptDecision('not-due');
+        return;
+      }
+      const [state, activation] = await Promise.all([
+        lifecycle.loadD0LifecycleState(userId),
+        waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
+      ]);
+      const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
+      if (
+        !stillCurrent() ||
+        activation !== 'not-due' ||
+        !state?.eligible ||
+        isEntitled() ||
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document)
+      ) {
+        // Keep the account retryable when `state === null` (failed/unavailable load)
+        // or when activation timed out (`'unknown'`) rather than definitively opening.
+        if (
+          stillCurrent() &&
+          ((state !== null && !state.eligible) || isEntitled() || activation === 'will-open')
+        ) {
+          this.d0EvaluatedUserIds.add(userId);
+        }
+        reportD0PromptDecision('not-due');
+        return;
+      }
+      const reservation = reserveD0Prompt();
+      if (!reservation) {
+        return;
+      }
+      let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+      let addCountry: typeof import('@/services/followed-countries').addCountry;
+      try {
+        [{ mountSignupLifecycleOverlay }, { addCountry }] = await Promise.all([
+          import('@/components/SignupLifecycleOverlay'),
+          import('@/services/followed-countries'),
+        ]);
+      } catch (err) {
+        reservation.release();
+        throw err;
+      }
+      if (
+        !stillCurrent() ||
+        isEntitled() ||
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document)
+      ) {
+        reservation.release();
+        return;
+      }
+      this.d0EvaluatedUserIds.add(userId);
+      void lifecycle.markD0Shown(userId);
+      const overlay = mountSignupLifecycleOverlay({
+        mode: 'd0',
+        emailVerified: state.emailVerified,
+        deps: {
+          startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
+          followCountry: (code) => addCountry(code),
+          markAction: (action) => lifecycle.markD0Action(userId, action),
+          openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
+        },
+      });
+      this.authStateUnsubscribers.push(bindPromptToAccount(overlay, userId, subscribeAuthState));
+    } finally {
+      this.d0InFlightUserIds.delete(userId);
+    }
+  }
+
   private async maybeOpenAboutYouCard(): Promise<void> {
     const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
     if (!userId || this.ctx.isDestroyed) return;
     const profile = await import('@/services/audience-profile');
-    const [status, activation] = await Promise.all([
+    const [status, activation, d0] = await Promise.all([
       profile.loadAboutYouStatus(userId),
       waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
+      waitForD0PromptDecision(ABOUT_YOU_WAIT_MS),
     ]);
     const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
     if (!stillCurrent()) return;
@@ -1144,9 +1434,12 @@ export class EventHandlerManager implements AppModule {
       signedIn: true,
       status,
       activation,
+      d0,
       missionPickerDue: false,
-      // A passkey offer counts as an open prompt: one prompt per load (KTD6).
-      modalOpen: isModalOpen(document) || isPasskeyOfferPresent(document),
+      modalOpen:
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document),
     });
     if (decision.kind === 'none') return;
     const { mountAboutYouCard } = await import('@/components/AboutYouCard');
@@ -1858,6 +2151,7 @@ export class EventHandlerManager implements AppModule {
       country: isCountryVisible ? code : pending?.code,
       expanded: (isCountryVisible ? briefPage?.getIsMaximized?.() : pending?.expanded) ? true : undefined,
       chokepoint: !isCountryVisible && !pending ? (this.ctx.activeChokepoint ?? undefined) : undefined,
+      investigation: this.ctx.activeInvestigationOverlayId ?? undefined,
     });
   }
 

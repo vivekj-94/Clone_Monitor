@@ -978,6 +978,10 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // per-user 5/min fail-closed budget as the customer portal, enforced
   // in-handler after JWT validation. A Redis outage must not lift it.
   '/api/create-checkout': { limit: 5, window: '60 s' },
+  // Living Investigations account-private writes (Convex tenant relay mutations).
+  '/api/investigations/v1/pin-investigation': { limit: 30, window: '60 s' },
+  '/api/investigations/v1/subscribe-investigation-tripwire': { limit: 30, window: '60 s' },
+  '/api/investigations/v1/vote-investigation': { limit: 30, window: '60 s' },
 };
 
 // Second, per-client-IP checkout budget on top of the per-user one above. Dodo
@@ -1172,6 +1176,15 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   '/api/create-checkout': {
     reason: 'Checkout session creation relays to the paid Dodo provider. A Redis outage must not lift the per-user cap.',
   },
+  '/api/investigations/v1/pin-investigation': {
+    reason: 'Account-private mutation writing pinnedInvestigationIds to Convex userPreferences; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
+  '/api/investigations/v1/subscribe-investigation-tripwire': {
+    reason: 'Account-private mutation writing investigationSubscriptions to Convex; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
+  '/api/investigations/v1/vote-investigation': {
+    reason: 'Account-private mutation writing investigationVotes to Convex and refreshing vote tally cache; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
 };
 
 // Explicit examples of read-only gateway routes where the global per-IP
@@ -1232,6 +1245,7 @@ export const STANDALONE_ROUTES_WITHOUT_CALLER_ADMISSION: Record<string, Standalo
   'api/youtube/embed.js': { reason: 'Returns a local HTML template; the YouTube script loads in the browser.' },
   'api/cache-purge.js': { reason: 'Requires the RELAY_SHARED_SECRET bearer before any Redis work.' },
   'api/internal/brief-why-matters.ts': { reason: 'Requires the RELAY_SHARED_SECRET bearer before cache or LLM work.' },
+  'api/internal/mcp.ts': { reason: 'Requires dedicated INTERNAL_MCP_OWNER_TOKEN bearer auth before reading body or querying Convex/Redis/Sentry/Resend; query_metric additionally enforces a 20 calls/min Upstash rate limit.' },
   'api/seed-contract-probe.ts': { reason: 'Requires x-probe-secret to match RELAY_SHARED_SECRET before any probe runs.' },
   'api/seed-health.js': { reason: 'Requires an enterprise operator key, checked locally, before any Redis read.' },
   'api/opensky.js': { reason: 'Requires an enterprise operator key, or the local sidecar key on its loopback hop, before the relay call.' },

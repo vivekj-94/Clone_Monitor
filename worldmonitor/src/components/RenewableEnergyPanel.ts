@@ -44,7 +44,7 @@ export class RenewableEnergyPanel extends Panel {
         padding: '24px 16px',
         color: 'var(--text-dim)',
         textAlign: 'center',
-        fontSize: 'calc(13px * var(--wm-panel-effective-scale, 1))',
+        fontSize: 'calc(12px * var(--wm-panel-effective-scale, 1))',
       });
       empty.textContent = 'No renewable energy data available';
       this.content.appendChild(empty);
@@ -118,7 +118,7 @@ export class RenewableEnergyPanel extends Panel {
     const arc = d3.arc()
       .innerRadius(innerRadius)
       .outerRadius(outerRadius)
-      .cornerRadius(4)
+      .cornerRadius(0)
       .startAngle(0);
 
     // Background arc (full circle) -- theme-aware track color
@@ -150,8 +150,8 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dominant-baseline', 'central')
       .attr('dy', '-0.15em')
       .attr('fill', getCSSColor('--text'))
-      .style('font-size', 'calc(22px * var(--wm-panel-effective-scale, 1))')
-      .attr('font-weight', '700')
+      .style('font-size', 'calc(24px * var(--wm-panel-effective-scale, 1))')
+      .style('font-weight', 'var(--fw-numeral)')
       .text(`${percentage.toFixed(1)}%`);
 
     // Center text: "Renewable" label
@@ -277,7 +277,7 @@ export class RenewableEnergyPanel extends Panel {
         flex: '1',
         height: '8px',
         background: 'var(--bg-secondary)',
-        borderRadius: '4px',
+        borderRadius: '0',
         overflow: 'hidden',
       });
 
@@ -293,7 +293,7 @@ export class RenewableEnergyPanel extends Panel {
         height: '100%',
         background: getCSSColor('--green'),
         opacity: String(opacity),
-        borderRadius: '4px',
+        borderRadius: '0',
         transition: 'width 0.6s ease-out',
       });
       barContainer.appendChild(bar);
@@ -303,7 +303,7 @@ export class RenewableEnergyPanel extends Panel {
       valueSpan.className = 'region-value';
       Object.assign(valueSpan.style, {
         fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
-        fontWeight: '600',
+        fontWeight: 'var(--fw-strong)',
         color: 'var(--text)',
         minWidth: '42px',
         textAlign: 'right',

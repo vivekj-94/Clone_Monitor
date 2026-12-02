@@ -270,6 +270,54 @@ crons.interval(
   {},
 );
 
+// Signup lifecycle emails (#11549): scans due S0 fallback, S1 (+24h setup
+// nudge), S2 (trial day 6), S3 (on/after trial expiry), and S4 (day 14
+// followed-country update) for post-launch treatment accounts. Ships gated
+// OFF by default unless LIFECYCLE_EMAILS_ENABLED === "true" and past the
+// 2026-12-04T21:45:00Z floor.
+crons.interval(
+  "lifecycle-email-scan",
+  { minutes: 15 },
+  internal.lifecycle.scan.scanLifecycleEmails,
+  {},
+);
+
+// Generic experiment & acceptance readout system (replaces standalone weekly
+// lifecycle, sign-up escape, alert quality, pre-classifier, and SEO emails):
+// - Daily 04:52 UTC: prune raw HTML/text blobs older than 90 days (keeping renderedData).
+// - Daily 14:35 UTC: evaluate all due specs concurrently, fire immediate red
+//   alerts when guardrails breach, and deliver one idempotent daily digest.
+// - Daily 16:00 UTC: independent watchdog checking that today's digest reached
+//   status="sent", updating seed-meta:readout:digest, logging to Sentry, and
+//   attempting a fallback alert on failure.
+crons.daily(
+  "readout-blob-prune",
+  { hourUTC: 4, minuteUTC: 52 },
+  internal.readouts.ledger.pruneOldReadoutBlobs,
+  {},
+);
+
+crons.daily(
+  "internal-mcp-audit-prune",
+  { hourUTC: 4, minuteUTC: 55 },
+  internal.admin.mcpReads.pruneOldMcpAuditLogs,
+  {},
+);
+
+crons.daily(
+  "readout-daily-dispatch",
+  { hourUTC: 14, minuteUTC: 35 },
+  internal.readouts.dispatch.dispatchDailyReadout,
+  {},
+);
+
+crons.daily(
+  "readout-digest-watchdog",
+  { hourUTC: 16, minuteUTC: 0 },
+  internal.readouts.watchdog.checkDailyDigestDelivery,
+  {},
+);
+
 // Missed-renewal reconciliation (#4765): a renewal that succeeded at Dodo
 // but whose webhook was lost leaves the local sub with a lapsed period —
 // wrongly cutting off a paying customer. Daily sweep refreshes those from

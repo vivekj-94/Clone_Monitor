@@ -35,6 +35,8 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
   { target: "notificationChannels", action: "delete", notes: "Contact endpoints" },
   { target: "alertRules", action: "delete", notes: "Alert config" },
   { target: "digestTrials", action: "delete", notes: "7-day Pro digest trial record (#11548)" },
+  { target: "lifecycleEnrollments", action: "delete", notes: "Signup lifecycle cohort assignment and D0 state (#11549)" },
+  { target: "lifecycleEmails", action: "delete", notes: "Signup lifecycle email send ledger and pending retry payloads (#11549)" },
   { target: "emailEngagementEvents", action: "delete", notes: "Brief/alert email opens and clicks" },
   { target: "telegramPairingTokens", action: "delete", notes: "Telegram pairing" },
   {
@@ -197,6 +199,21 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     target: "signupAlertState",
     action: "skip",
     notes: "One global ops row for the sign-up collapse alarm; no userId",
+  },
+  {
+    target: "lifecycleReadoutRuns",
+    action: "skip",
+    notes: "One aggregate weekly ops readout row per ISO week; no userId or per-user PII (#11549)",
+  },
+  {
+    target: "readoutRuns",
+    action: "skip",
+    notes: "Aggregate experiment/acceptance readout evaluations, daily digests, and red alerts; no userId or per-user PII",
+  },
+  {
+    target: "internalMcpAuditLogs",
+    action: "skip",
+    notes: "Zero-PII audit log of owner-only internal MCP tool calls (identifiers hashed as keyed prefixes; pruned after 90d)",
   },
   {
     target: "checkoutTimeoutEvents",

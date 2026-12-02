@@ -37,6 +37,7 @@ const { TOOL_REGISTRY } = mcpTesting;
 //   - operational:         relay heartbeats and similar — visible via /api/health, not MCP.
 // -----------------------------------------------------------------------------
 const EXCLUDED_FROM_MCP = new Map([
+  ['readout:digest:last-run', 'operational: daily experiment readout digest heartbeat written by Convex dispatch/watchdog; exposed via /api/health and owner-only internal MCP, not public MCP.'],
   ['news:media-framing:v1:index', 'operational: seed index for framing health; get_media_perspective reads the per-subject framing labels through ListMediaPerspective.'],
   ['intelligence:cii-economic-stress:v1', 'internal-reference: dated economic members for future CII v15 (#10577 U20); no released scorer or MCP consumer.'],
   ['intelligence:cii-structural-prior:v1',
@@ -227,8 +228,6 @@ const EXCLUDED_FROM_MCP = new Map([
     'operational: shadow bet-engine stream (#5233) written by seed-forecast-bets and ingested by the resolver into the get_forecast_scorecard bet_engine slice. Not a user-facing queryable slice (shadow, never in forecast:predictions:v2), so no MCP tool.'],
   ['forecast:funnel:health:v1',
     'operational: funnel-diversity guardrail signal (#5233) written by seed-forecasts afterPublish. Internal health/ops metric surfaced via /api/health (freshness only; a collapse is informational); not a queryable user-facing slice, so no MCP tool.'],
-  ['investigations:index:v1',
-    'deferred: living investigations Hosted MCP tools ship in PR2 after PR1 shadow pipeline verification completes.'],
 
   // Recovery and active resilience-indicator scorer inputs are covered by
   // get_resilience_indicators. Ranking, interval, and health-only aggregate
