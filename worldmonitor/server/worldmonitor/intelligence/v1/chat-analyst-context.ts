@@ -28,7 +28,7 @@ import { tokenizeForMatch, findMatchingKeywords } from '../../../../src/utils/ke
 // server/worldmonitor/market/v1/list-commodity-quotes.ts; every consumer of
 // this module runs under tsx, vitest or the edge bundler, which all resolve a
 // bare JSON import.
-import commodityConfig from '../../../../shared/commodities.json';
+import commodityConfig from '../../../../scripts/shared/commodities.json';
 import {
   GAS_STORAGE_COUNTRIES_KEY,
   GAS_STORAGE_KEY_PREFIX,
@@ -1407,7 +1407,7 @@ async function retrieveIntelHistory(
 
 // ── Source labels ─────────────────────────────────────────────────────────────
 
-const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>, string]> = [
+export const SOURCE_LABELS: Array<[keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>, string]> = [
   ['relevantArticles', 'Articles'],
   ['worldBrief', 'Brief'],
   ['riskScores', 'Risk'],

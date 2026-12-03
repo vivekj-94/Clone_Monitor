@@ -106,6 +106,13 @@ export const upsertCandidate = internalMutation({
     const forecastProbability = clampForecastProbability(args.forecastProbability);
     const baseRateBaseline = clampForecastProbability(args.baseRateBaseline);
     const shadowOnly = nextShadowOnlyFlag(existing?.shadowOnly, args.status, args.shadowOnly);
+    const wasAlreadyInShadow =
+      existing !== null && (existing.shadowOnly === true || existing.status === "shadow_only");
+    const shadowEnteredAt = shadowOnly
+      ? wasAlreadyInShadow
+        ? existing.shadowEnteredAt
+        : args.updatedAt
+      : existing?.shadowEnteredAt;
     const isPublic = isPublicInvestigationRecord({ status: args.status, shadowOnly });
     const tripwireStatus = TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS[args.status] ?? "armed";
     const coalesceKey = `tripwire:${args.investigationId}:${args.tripwireDeadline}`;
@@ -133,6 +140,7 @@ export const upsertCandidate = internalMutation({
         nullHypothesisSummary: args.nullHypothesisSummary,
         status: args.status,
         shadowOnly,
+        ...(shadowEnteredAt !== undefined ? { shadowEnteredAt } : {}),
         isPublic,
         gateVerdicts: args.gateVerdicts,
         evidenceItems: args.evidenceItems,
@@ -184,6 +192,7 @@ export const upsertCandidate = internalMutation({
     const id = await ctx.db.insert("investigations", {
       ...args,
       shadowOnly,
+      ...(shadowEnteredAt !== undefined ? { shadowEnteredAt } : {}),
       isPublic,
       forecastProbability,
       baseRateBaseline,
@@ -254,6 +263,12 @@ export const transitionInvestigationStatus = internalMutation({
       args.nextStatus,
       existing.status === "shadow_only" ? true : undefined,
     );
+    const wasAlreadyInShadow = existing.shadowOnly === true || existing.status === "shadow_only";
+    const nextShadowEnteredAt = nextShadowOnly
+      ? wasAlreadyInShadow
+        ? existing.shadowEnteredAt
+        : args.updatedAt
+      : existing.shadowEnteredAt;
     const nextIsPublic = isPublicInvestigationRecord({
       status: args.nextStatus,
       shadowOnly: nextShadowOnly,
@@ -263,6 +278,7 @@ export const transitionInvestigationStatus = internalMutation({
     await ctx.db.patch(existing._id, {
       status: args.nextStatus,
       shadowOnly: nextShadowOnly,
+      ...(nextShadowEnteredAt !== undefined ? { shadowEnteredAt: nextShadowEnteredAt } : {}),
       isPublic: nextIsPublic,
       updatedAt: args.updatedAt,
       ...(args.retractionReason !== undefined ? { retractionReason: args.retractionReason } : {}),
@@ -948,6 +964,27 @@ interface InvestigationVoteTallies {
   humanSlop: number;
   agentSignal: number;
   agentSlop: number;
+  revision?: number;
+}
+
+type VoteTallyCounts = Omit<InvestigationVoteTallies, "revision">;
+
+function nextVoteTalliesRevision(current: InvestigationVoteTallies | undefined): number {
+  return (current?.revision ?? 0) + 1;
+}
+
+/** Account deletion removes a user's votes; the change still advances the revision. */
+export function subtractVoteTallies(
+  current: InvestigationVoteTallies,
+  removed: VoteTallyCounts,
+): InvestigationVoteTallies {
+  return {
+    humanSignal: Math.max(0, current.humanSignal - removed.humanSignal),
+    humanSlop: Math.max(0, current.humanSlop - removed.humanSlop),
+    agentSignal: Math.max(0, current.agentSignal - removed.agentSignal),
+    agentSlop: Math.max(0, current.agentSlop - removed.agentSlop),
+    revision: nextVoteTalliesRevision(current),
+  };
 }
 
 function applyVoteTallyDelta(
@@ -979,8 +1016,10 @@ async function computeVoteTallies(
   investigationId: string,
   investigation?: { voteTallies?: InvestigationVoteTallies } | null,
 ): Promise<InvestigationVoteTallies> {
+  // Stored tallies only change through a revision bump, so tallies stored
+  // before the counter existed, and never-voted ones, are revision 0.
   if (investigation?.voteTallies) {
-    return { ...investigation.voteTallies };
+    return { ...investigation.voteTallies, revision: investigation.voteTallies.revision ?? 0 };
   }
   const votes = await ctx.db
     .query("investigationVotes")
@@ -1000,7 +1039,7 @@ async function computeVoteTallies(
       humanSlop += 1;
     }
   }
-  return { humanSignal, humanSlop, agentSignal, agentSlop };
+  return { humanSignal, humanSlop, agentSignal, agentSlop, revision: 0 };
 }
 
 async function syncStoredVoteTallies(
@@ -1010,9 +1049,10 @@ async function syncStoredVoteTallies(
   previousVerdict: "signal" | "slop" | null,
   nextVerdict: "signal" | "slop",
 ): Promise<InvestigationVoteTallies> {
-  const tallies = investigation.voteTallies
+  const counts = investigation.voteTallies
     ? applyVoteTallyDelta(investigation.voteTallies, voterKind, previousVerdict, nextVerdict)
     : await computeVoteTallies(ctx, investigation.investigationId);
+  const tallies = { ...counts, revision: nextVoteTalliesRevision(investigation.voteTallies) };
   await ctx.db.patch(investigation._id, { voteTallies: tallies });
   return tallies;
 }

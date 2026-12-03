@@ -486,9 +486,9 @@ function shouldDeferDashboardStylesheet(tag: string, bundle: OutputBundle): bool
 // Rewrite large render-blocking dashboard <link rel=stylesheet> tags into a
 // deferred form (media="print" + data-wm-deferred-style="dashboard") plus a
 // <noscript> copy of the original blocking link, so the ~492KB app CSS no
-// longer blocks first paint. src/main.ts activateDeferredDashboardStyles()
-// flips media -> "all" at startup; the attribute name + values written here MUST
-// stay in lockstep with that runtime selector. Only assets >=100KB are deferred
+// longer blocks first paint. src/bootstrap/dashboard-styles.ts flips media
+// -> "all" at startup and holds the skeleton->app swap until the sheet loads;
+// the attribute name + value written here MUST stay in lockstep with its selector. Only assets >=100KB are deferred
 // (shouldDeferDashboardStylesheet) so small stylesheets stay blocking; links
 // that already set media= (an intentionally print/screen-scoped sheet) or are
 // already deferred are skipped. NOTE: during the defer window only the UNLAYERED
@@ -1087,7 +1087,6 @@ function webMcpDevSecurityHeadersPlugin(): Plugin {
 }
 
 export default defineConfig(({ mode, command }) => {
-  const dashboardPrecache = createDashboardPrecache();
   const env = loadEnv(mode, process.cwd(), '');
   // Inject environment variables from .env files into process.env.
   // This ensures that API keys and other secrets in .env.local are
@@ -1121,6 +1120,7 @@ export default defineConfig(({ mode, command }) => {
   const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
   const publishSentryRelease = process.env.VERCEL_ENV === 'production' && Boolean(sentryBuild.dist);
   const skewDeploymentId = isDesktopBuild ? null : resolveVercelSkewDeploymentId(process.env);
+  const dashboardPrecache = createDashboardPrecache(skewDeploymentId);
 
   return {
     ...(skewDeploymentId
@@ -1148,6 +1148,8 @@ export default defineConfig(({ mode, command }) => {
       // detects the marker and skips the comparison so dev tabs don't
       // reload on every focus.
       __BUILD_HASH__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev'),
+      // Strip Sentry's internal debug logger strings; tracing remains active.
+      __SENTRY_DEBUG__: false,
     },
     plugins: [
       // Ship readable dashboard stack traces to Sentry. Without this every
@@ -1523,9 +1525,6 @@ export default defineConfig(({ mode, command }) => {
               if (id.includes('/topojson-client/')) {
                 return 'topojson';
               }
-              if (id.includes('/i18next')) {
-                return 'i18n';
-              }
               if (id.includes('/@sentry/') || id.includes('/@sentry-internal/')) {
                 return 'sentry';
               }
@@ -1569,7 +1568,7 @@ export default defineConfig(({ mode, command }) => {
             // barrel. Co-chunk both files so the merged list and its raw data
             // ship together off the entry chunk. (#4478)
             if (id.endsWith('/src/config/military-bases.ts') || id.endsWith('/src/config/bases-expanded.ts')
-                || id.endsWith('/shared/military-bases-data.ts')) {
+                || id.endsWith('/shared/military-bases-data.js')) {
               return 'military-bases-data';
             }
             // Correlation engine (engine + 4 adapters) is dynamic-imported at its

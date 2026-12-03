@@ -35,7 +35,7 @@ const READOUT_FROM = "World Monitor <noreply@worldmonitor.app>";
 export const DISPATCH_GLOBAL_BUDGET_MS = 7.5 * 60 * 1000;
 /** Max weekly catch-up retries within the same ISO week when a weekly spec failed BROKEN. */
 export const MAX_WEEKLY_BROKEN_CATCHUP_RETRIES = 2;
-/** Redis health keys written on digest success (and checked by 16:00 UTC watchdog). */
+/** Redis health keys written on digest success (and checked by 03:30 UTC watchdog). */
 export const DIGEST_HEALTH_DATA_KEY = "readout:digest:last-run";
 export const DIGEST_HEALTH_META_KEY = "seed-meta:readout:digest";
 export const DIGEST_HEALTH_ACTIVATED_KEY = "seed-activated:readout:digest";
@@ -44,7 +44,7 @@ const DIGEST_HEALTH_TTL_SEC = 48 * 3600;
 /**
  * Atomic conditional error write: never overwrite an existing `status: "ok"`
  * health record for the same UTC date (e.g. if a late retry delivered the
- * digest concurrently with the 16:00 UTC watchdog). Returns 1 if written,
+ * digest concurrently with the 03:30 UTC watchdog). Returns 1 if written,
  * 0 if skipped because `status: "ok"` for `ARGV[4]` already exists.
  */
 const CONDITIONAL_ERROR_HEALTH_LUA = [
@@ -172,7 +172,7 @@ export async function writeDigestHealthMetaChecked(opts: {
     }
     return "written";
   } catch (err) {
-    // sentry-coverage-ok best-effort Redis health heartbeat; 16:00 UTC watchdog independently writes seed-meta:readout:digest
+    // sentry-coverage-ok best-effort Redis health heartbeat; 03:30 UTC watchdog independently writes seed-meta:readout:digest
     console.warn(
       JSON.stringify({
         event: "readout_health_meta_write_failed",
@@ -203,34 +203,87 @@ export function validateRecipient(to: string, allowReservedTestDomain: boolean):
 
 export function computePeriodForSpec(spec: ReadoutSpecDefinition, dateStr: string): string {
   if (spec.cadence.kind === "daily") return dateStr;
-  return isoWeekKey(Date.parse(`${dateStr}T14:35:00Z`));
+  return isoWeekKey(Date.parse(`${dateStr}T02:00:00Z`));
 }
 
 export function shouldEvaluateSpecToday(opts: {
   spec: ReadoutSpecDefinition;
   dateStr: string;
-  existingForPeriod: { verdict?: string; catchupRetries?: number } | null;
+  existingForPeriod: {
+    verdict?: string;
+    catchupRetries?: number;
+    evaluation?: { specVersion?: number };
+  } | null;
 }): { due: boolean; isCatchupRetry: boolean } {
   const { spec, dateStr, existingForPeriod } = opts;
   if (spec.cadence.kind === "daily") {
     return { due: true, isCatchupRetry: false };
   }
   // Period-driven weekly scheduling: due on any UTC day >= scheduled weekday
-  // in the current ISO week if not yet evaluated this week OR previous attempt
-  // this week was BROKEN (up to MAX_WEEKLY_BROKEN_CATCHUP_RETRIES catch-ups).
-  if (!isOnOrAfterWeekdayInIsoWeek(dateStr, spec.cadence.dayOfWeek)) {
-    return { due: false, isCatchupRetry: false };
-  }
+  // in the current ISO week if not yet evaluated this week.
   if (!existingForPeriod) {
+    return {
+      due: isOnOrAfterWeekdayInIsoWeek(dateStr, spec.cadence.dayOfWeek),
+      isCatchupRetry: false,
+    };
+  }
+  // Auto-invalidate cached weekly rows whenever a spec's evaluator logic version
+  // is bumped, so deployed fixes take effect on the very next digest without
+  // waiting up to 6 days or requiring manual ledger cleanup.
+  const storedVersion = existingForPeriod.evaluation?.specVersion ?? 1;
+  const currentVersion = spec.specVersion ?? 1;
+  if (storedVersion !== currentVersion) {
     return { due: true, isCatchupRetry: false };
   }
+  // Retry BROKEN weekly attempts up to MAX_WEEKLY_BROKEN_CATCHUP_RETRIES times.
   if (
+    isOnOrAfterWeekdayInIsoWeek(dateStr, spec.cadence.dayOfWeek) &&
     existingForPeriod.verdict === "BROKEN" &&
     (existingForPeriod.catchupRetries ?? 0) < MAX_WEEKLY_BROKEN_CATCHUP_RETRIES
   ) {
     return { due: true, isCatchupRetry: true };
   }
   return { due: false, isCatchupRetry: false };
+}
+
+/**
+ * Stamps `specVersion` on every evaluation and enforces the engine-wide
+ * fixed-window invariant: before a fixed experiment window ends (`now < endMs`)
+ * while `phase === "running"`, a directional `KILL` (or retiring `PASS`) with
+ * zero triggered red guardrails is demoted to `INCONCLUSIVE` so no fixed-window
+ * experiment can emit a premature verdict mid-window. Real safety breaches
+ * (triggered red guardrails) and `BROKEN` source failures pass through untouched.
+ */
+export function finalizeSpecEvaluation(
+  spec: ReadoutSpecDefinition,
+  evaluation: SpecEvaluation,
+  now: number,
+): SpecEvaluation {
+  const stamped: SpecEvaluation = {
+    ...evaluation,
+    specVersion: spec.specVersion ?? 1,
+  };
+  if (
+    spec.window.kind === "fixed" &&
+    now < spec.window.endMs &&
+    stamped.phase === "running"
+  ) {
+    const hasRedGuardrail = stamped.guardrails.some(
+      (g) => g.triggered && g.severity === "red",
+    );
+    if (
+      !hasRedGuardrail &&
+      (stamped.verdict === "KILL" || (stamped.verdict === "PASS" && spec.retireOnFinal))
+    ) {
+      return {
+        ...stamped,
+        verdict: "INCONCLUSIVE",
+        needsAction: false,
+        nextAction: undefined,
+      };
+    }
+  }
+  return stamped;
 }
 
 function computeDeltaVsYesterday(
@@ -259,6 +312,7 @@ function buildBrokenEvaluation(
     experimentId: spec.id,
     period,
     evaluatedAt: now,
+    specVersion: spec.specVersion ?? 1,
     verdict: "BROKEN",
     phase: "running",
     needsAction: true,
@@ -619,14 +673,18 @@ export async function runDailyReadoutDispatch(
       let evaluation: SpecEvaluation;
       try {
         const evalBudget = Math.max(1_000, globalDeadlineMs - Date.now());
-        evaluation = await withDeadline(
-          spec.evaluate({
-            ...runCtx,
-            budgetMs: evalBudget,
-            previousSnapshot: prevRow?.snapshot,
-          }),
-          evalBudget,
-          `spec ${spec.id}`,
+        evaluation = finalizeSpecEvaluation(
+          spec,
+          await withDeadline(
+            spec.evaluate({
+              ...runCtx,
+              budgetMs: evalBudget,
+              previousSnapshot: prevRow?.snapshot,
+            }),
+            evalBudget,
+            `spec ${spec.id}`,
+          ),
+          now,
         );
       } catch (err) {
         evaluation = buildBrokenEvaluation(spec, period, now, err);
@@ -840,6 +898,17 @@ export async function runDailyReadoutDispatch(
 
     const redGuardrails = ev.guardrails.filter((g) => g.triggered && g.severity === "red");
     const amberGuardrails = ev.guardrails.filter((g) => g.triggered && g.severity === "amber");
+    const isUrgentOrFinal =
+      ev.verdict === "BROKEN" ||
+      ev.verdict === "KILL" ||
+      ev.phase === "final" ||
+      redGuardrails.length > 0;
+    // Cached weekly carry-overs keep urgent (red) and final verdicts in Needs You
+    // until resolved/retired, and keep actionable evaluations created earlier on
+    // the same UTC day (e.g. via silent recomputeSpecs), but do not re-trigger
+    // older amber INCONCLUSIVE banners on subsequent non-due days.
+    const evaluatedOnDigestDate = outcome.evaluatedToday || utcDateString(ev.evaluatedAt) === dateStr;
+    const actionDueToday = ev.needsAction && (evaluatedOnDigestDate || isUrgentOrFinal);
 
     if (ev.phase === "final" && spec.retireOnFinal) {
       if (ev.verdict === "PASS") counts.readyToClose++;
@@ -861,7 +930,7 @@ export async function runDailyReadoutDispatch(
     } else {
       if (ev.verdict === "BROKEN") counts.broken++;
       else if (ev.verdict === "KILL") counts.kill++;
-      else if (ev.verdict === "INCONCLUSIVE" && ev.needsAction) counts.inconclusiveAction++;
+      else if (ev.verdict === "INCONCLUSIVE" && actionDueToday) counts.inconclusiveAction++;
       else counts.running++;
     }
 
@@ -869,12 +938,7 @@ export async function runDailyReadoutDispatch(
       counts.guardrailAlerts += redGuardrails.length;
     }
 
-    const shouldAppearInNeedsYou =
-      ev.needsAction ||
-      ev.verdict === "BROKEN" ||
-      ev.verdict === "KILL" ||
-      ev.phase === "final" ||
-      redGuardrails.length > 0;
+    const shouldAppearInNeedsYou = actionDueToday || isUrgentOrFinal;
 
     if (shouldAppearInNeedsYou) {
       const severity: "red" | "amber" =
@@ -1114,7 +1178,7 @@ export async function runDailyReadoutDispatch(
       idempotencyKey: `digest/${dateStr}`,
     });
   } catch (err) {
-    // sentry-coverage-ok permanent failure marks row abandoned and 16:00 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
+    // sentry-coverage-ok permanent failure marks row abandoned and 03:30 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
     if (!isRetryableResendError(err)) {
       await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
         experimentId: DIGEST_EXPERIMENT_ID,
@@ -1313,7 +1377,7 @@ export async function runReadoutDeliveryRetry(
       idempotencyKey,
     });
   } catch (err) {
-    // sentry-coverage-ok permanent failure marks row abandoned and 16:00 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
+    // sentry-coverage-ok permanent failure marks row abandoned and 03:30 UTC watchdog alerts; transient failure schedules retryReadoutDelivery
     if (!isRetryableResendError(err)) {
       await ctx.runMutation(internal.readouts.ledger.abandonSendPayload, {
         experimentId: args.experimentId,
@@ -1354,7 +1418,7 @@ export async function runReadoutDeliveryRetry(
   });
 
   if (isDigest) {
-    // Self-heal health key when a late retry succeeds after the 16:00 UTC watchdog fired.
+    // Self-heal health key when a late retry succeeds after the 03:30 UTC watchdog fired.
     // Same-day retries write unconditionally; post-midnight retries (up to 20h after claim)
     // use a conditional Lua write so they clear the retried day's watchdog error without
     // overwriting a newer UTC date's health record.
@@ -1392,6 +1456,222 @@ export async function runReadoutDeliveryRetry(
   return { sent: true, reason: "sent", resendId: res.id ?? undefined };
 }
 
+export interface RecomputeSpecsArgs {
+  date?: string;
+  experimentIds?: string[];
+}
+
+export interface RecomputeSpecsResult {
+  date: string;
+  refreshed: Array<{
+    experimentId: string;
+    period: string;
+    verdict: SpecEvaluation["verdict"];
+    phase: SpecEvaluation["phase"];
+    needsAction: boolean;
+    cause?: string;
+  }>;
+  skipped: Array<{
+    experimentId: string;
+    reason: string;
+  }>;
+}
+
+/**
+ * Re-evaluates selected (or all) active readout specs for today's period and
+ * updates their `readoutRuns` ledger rows WITHOUT sending any email or firing
+ * immediate alerts. Use after deploying a spec evaluator fix mid-week so
+ * cached weekly rows (e.g. `2026-W49`) reflect the new logic before the next
+ * daily digest.
+ */
+export async function runSpecRecompute(
+  ctx: {
+    runQuery: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
+    runMutation: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
+  },
+  args: RecomputeSpecsArgs = {},
+  deps: DispatchRunnerDeps = {},
+): Promise<RecomputeSpecsResult> {
+  const now = deps.now ?? Date.now();
+  const todayUtc = utcDateString(now);
+  const dateStr = args.date ?? todayUtc;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw new Error(`[readouts/dispatch] Invalid date "${dateStr}", expected YYYY-MM-DD`);
+  }
+  if (dateStr !== todayUtc) {
+    throw new Error(
+      `[readouts/dispatch] recomputeSpecs is only permitted for today UTC (${todayUtc})`,
+    );
+  }
+
+  const allSpecs = deps.specs ?? READOUT_SPECS;
+  let targetSpecs: readonly ReadoutSpecDefinition[] = allSpecs;
+  if (args.experimentIds !== undefined) {
+    if (args.experimentIds.length === 0) {
+      throw new Error("[readouts/dispatch] experimentIds must not be empty when provided");
+    }
+    const requested = new Set(args.experimentIds);
+    const known = new Set(allSpecs.map((s) => s.id));
+    const unknown = [...requested].filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      throw new Error(`[readouts/dispatch] Unknown experimentId(s): ${unknown.join(", ")}`);
+    }
+    targetSpecs = allSpecs.filter((s) => requested.has(s.id));
+  }
+
+  const globalDeadlineMs = Date.now() + DISPATCH_GLOBAL_BUDGET_MS;
+  const refreshed: RecomputeSpecsResult["refreshed"] = [];
+  const skipped: RecomputeSpecsResult["skipped"] = [];
+
+  const settled = await Promise.allSettled(
+    targetSpecs.map(async (spec) => {
+      if (spec.retireOnFinal) {
+        const finalRow = (await ctx.runQuery(internal.readouts.ledger.getFinalDeliveredRow, {
+          experimentId: spec.id,
+        })) as { finalDeliveredDate?: string } | null;
+        if (finalRow?.finalDeliveredDate) {
+          return { kind: "skipped" as const, experimentId: spec.id, reason: "retired" };
+        }
+      }
+
+      const period = computePeriodForSpec(spec, dateStr);
+      const existingForPeriod = (await ctx.runQuery(
+        internal.readouts.ledger.getEvaluationByPeriod,
+        { experimentId: spec.id, period },
+      )) as { verdict?: string } | null;
+
+      // Never prematurely create a weekly row before its scheduled weekday;
+      // otherwise shouldEvaluateSpecToday would skip the scheduled run later in the week.
+      if (
+        spec.cadence.kind === "weekly" &&
+        !existingForPeriod &&
+        !isOnOrAfterWeekdayInIsoWeek(dateStr, spec.cadence.dayOfWeek)
+      ) {
+        return {
+          kind: "skipped" as const,
+          experimentId: spec.id,
+          reason: "scheduled_weekday_not_reached",
+        };
+      }
+
+      const existingNonBroken = Boolean(
+        existingForPeriod?.verdict && existingForPeriod.verdict !== "BROKEN",
+      );
+      const remainingBudget = Math.max(5_000, globalDeadlineMs - Date.now());
+      const runCtx = {
+        now,
+        date: dateStr,
+        period,
+        budgetMs: remainingBudget,
+        fetchImpl: deps.fetchImpl,
+        runQuery: ctx.runQuery,
+        env: deps.env,
+      };
+
+      if (spec.isActive) {
+        try {
+          const gate = await spec.isActive(runCtx);
+          if (!gate.active) {
+            return {
+              kind: "skipped" as const,
+              experimentId: spec.id,
+              reason: gate.reason ?? "inactive",
+            };
+          }
+        } catch (err) {
+          return {
+            kind: "evaluated" as const,
+            existingNonBroken,
+            evaluation: buildBrokenEvaluation(spec, period, now, err),
+          };
+        }
+      }
+
+      const prevRow = (await ctx.runQuery(
+        internal.readouts.ledger.getPreviousEvaluationWithSnapshot,
+        { experimentId: spec.id, beforePeriod: period },
+      )) as { snapshot?: unknown } | null;
+
+      let evaluation: SpecEvaluation;
+      try {
+        const evalBudget = Math.max(1_000, globalDeadlineMs - Date.now());
+        evaluation = finalizeSpecEvaluation(
+          spec,
+          await withDeadline(
+            spec.evaluate({
+              ...runCtx,
+              budgetMs: evalBudget,
+              previousSnapshot: prevRow?.snapshot,
+            }),
+            evalBudget,
+            `spec ${spec.id}`,
+          ),
+          now,
+        );
+      } catch (err) {
+        evaluation = buildBrokenEvaluation(spec, period, now, err);
+      }
+
+      return { kind: "evaluated" as const, existingNonBroken, evaluation };
+    }),
+  );
+
+  for (let i = 0; i < settled.length; i++) {
+    const spec = targetSpecs[i]!;
+    const res = settled[i]!;
+    let ev: SpecEvaluation;
+    let existingNonBroken = false;
+    if (res.status === "fulfilled") {
+      if (res.value.kind === "skipped") {
+        skipped.push({ experimentId: res.value.experimentId, reason: res.value.reason });
+        continue;
+      }
+      ev = res.value.evaluation;
+      existingNonBroken = res.value.existingNonBroken;
+    } else {
+      const period = computePeriodForSpec(spec, dateStr);
+      const existing = (await ctx.runQuery(internal.readouts.ledger.getEvaluationByPeriod, {
+        experimentId: spec.id,
+        period,
+      })) as { verdict?: string } | null;
+      existingNonBroken = Boolean(existing?.verdict && existing.verdict !== "BROKEN");
+      ev = buildBrokenEvaluation(spec, period, now, res.reason);
+    }
+
+    if (ev.verdict === "BROKEN" && existingNonBroken) {
+      skipped.push({
+        experimentId: ev.experimentId,
+        reason: `preserved_existing_non_broken: ${ev.cause ?? "BROKEN"}`,
+      });
+      continue;
+    }
+
+    await ctx.runMutation(internal.readouts.ledger.recordEvaluation, {
+      experimentId: ev.experimentId,
+      period: ev.period,
+      evaluatedAt: ev.evaluatedAt,
+      verdict: ev.verdict,
+      phase: ev.phase,
+      needsAction: ev.needsAction,
+      nextAction: ev.nextAction,
+      cause: ev.cause,
+      evaluation: ev,
+      snapshot: ev.snapshot,
+      preserveExistingNonBroken: true,
+    });
+    refreshed.push({
+      experimentId: ev.experimentId,
+      period: ev.period,
+      verdict: ev.verdict,
+      phase: ev.phase,
+      needsAction: ev.needsAction,
+      cause: ev.cause,
+    });
+  }
+
+  return { date: dateStr, refreshed, skipped };
+}
+
 export const dispatchDailyReadout = internalAction({
   args: {
     date: v.optional(v.string()),
@@ -1401,6 +1681,16 @@ export const dispatchDailyReadout = internalAction({
   },
   handler: async (ctx, args) => {
     return runDailyReadoutDispatch(ctx as never, args);
+  },
+});
+
+export const recomputeSpecs = internalAction({
+  args: {
+    date: v.optional(v.string()),
+    experimentIds: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    return runSpecRecompute(ctx as never, args);
   },
 });
 

@@ -174,12 +174,7 @@ const ALLOWED = {
     ].map((s) => [`src/styles/country-deep-dive.css ${s}`, COUNTRY])),
     ...Object.fromEntries([
       '[data-tv-mode] .counter-label', '[data-tv-mode] .counter-value', '[data-tv-mode] .panel-content', '[data-tv-mode] .panel-title',
-      '[data-tv-mode] .positive-card-title', '[data-variant="happy"] .digest-card-number', '[data-variant="happy"] .digest-card-source',
-      '[data-variant="happy"] .digest-card-summary', '[data-variant="happy"] .digest-card-title', '[data-variant="happy"] .hero-card-location-btn',
-      '[data-variant="happy"] .hero-card-time', '[data-variant="happy"] .hero-card-title', '[data-variant="happy"] .ticker-item',
-      "[data-variant='happy'] .counter-icon", "[data-variant='happy'] .counter-label", "[data-variant='happy'] .counter-source",
-      "[data-variant='happy'] .progress-chart-badge", "[data-variant='happy'] .progress-chart-container .tick text",
-      "[data-variant='happy'] .progress-chart-label", "[data-variant='happy'] .progress-chart-tooltip", "[data-variant='happy'] .progress-chart-unit",
+      '[data-tv-mode] .positive-card-title', "[data-variant='happy'] .counter-icon",
     ].map((s) => [`src/styles/happy-theme.css ${s}`, HAPPY])),
     ...Object.fromEntries([
       '.analyst-floating-intent', '.analyst-floating-loading', '.analyst-floating-status', '.analyst-hud-name', '.analyst-hud-open',
@@ -203,7 +198,6 @@ const ALLOWED = {
 const STRAY_CAPS_TRACKING = {
   'src/styles/main.css': 62, // map labels, popups, search, settings, header, modals
   'src/styles/country-deep-dive.css': 11,
-  'src/styles/happy-theme.css': 6,
   'src/styles/route-explorer.css': 5,
   'src/styles/orbital-watch.css': 5,
   'src/styles/settings-window.css': 4, // the standalone settings window
@@ -221,10 +215,8 @@ const LITERAL_WEIGHT = {
   'src/styles/main.css': 249, // header, map labels and controls, popups, search, settings, modals, toasts, onboarding
   'src/styles/country-deep-dive.css': 59,
   'src/styles/settings-window.css': 23,
-  'src/styles/happy-theme.css': 17,
   'src/styles/route-explorer.css': 14,
   'src/styles/embed.css': 7,
-  'src/styles/investigation-war-room.css': 7,
   'src/styles/orbital-watch.css': 7,
   'src/styles/orbital-image-viewer.css': 5,
   'src/styles/plugin-market.css': 2,
@@ -252,9 +244,9 @@ const LITERAL_WEIGHT = {
 };
 /** Sizes off the type scale (9 10 11 12 14 18 24 32), per file. The rest are glyphs, icons, the map and overlays. */
 const OFF_SCALE = {
-  'src/styles/main.css': 133, // map labels and controls, popups, header, search, settings, modals, glyph icons
+  'src/styles/main.css': 132, // map labels and controls, popups, header, search, settings, modals, glyph icons
   'src/styles/country-deep-dive.css': 38,
-  'src/styles/happy-theme.css': 25,
+  'src/styles/happy-theme.css': 6, // TV mode, read from across a room
   'src/styles/route-explorer.css': 20,
   'src/styles/settings-window.css': 19,
   'src/styles/orbital-watch.css': 5,
@@ -280,6 +272,54 @@ const OFF_SCALE = {
   'src/utils/desktop-sign-in-waiting.ts': 1,
   'src/utils/export-report.ts': 1,
   'src/utils/widget-sanitizer.ts': 1, // a sandboxed iframe document with its own :root
+};
+/**
+ * Literal px or rem font sizes, per file (batch 15). Panels size text with the role tokens
+ * (--fs-2xs … --fs-3xl, --fs-body), so a size change or a role decision happens in one place.
+ * Every file still listed is outside the panels or not yet migrated; lower its count when one is fixed.
+ */
+const LITERAL_SIZE = {
+  'src/styles/aircraft-emergencies.css': 2,
+  'src/styles/country-deep-dive.css': 203,
+  'src/styles/embed.css': 12,
+  'src/styles/happy-theme.css': 7, // TV mode (read from across a room) and the counter glyph
+  'src/styles/main.css': 737, // header, map, popups, search, settings, modals; in panels only glyphs, the 13px mobile title and the 16px chat input (no iOS zoom)
+  'src/styles/map-context-menu.css': 1,
+  'src/styles/orbital-image-viewer.css': 8,
+  'src/styles/orbital-satellite-sites.css': 3,
+  'src/styles/orbital-watch.css': 38,
+  'src/styles/panels.css': 8, // glyphs, the Latest Brief cover (its own typeface), the map overlay caption, the watchlist modal
+  'src/styles/plugin-country.css': 1,
+  'src/styles/plugin-market.css': 6,
+  'src/styles/plugin.css': 2,
+  'src/styles/reservoir-levels.css': 5, // the reservoir map popup
+  'src/styles/route-explorer.css': 44,
+  'src/styles/settings-window.css': 49,
+  'src/styles/supply-chain-panel.css': 1, // the scenario banner's dismiss glyph
+  'src/components/AviationCommandBar.ts': 22, // a command overlay, not a panel
+  'src/components/BusinessSeatsSection.ts': 11,
+  'src/components/CountryBriefOutput.ts': 3, // country page
+  'src/components/CountryDeepDivePanel.ts': 31, // country page
+  'src/components/CountryTimeline.ts': 5, // country page
+  'src/components/DeckGLMap.ts': 5,
+  'src/components/EnterpriseSeatsSection.ts': 12,
+  'src/components/GlobeMap.ts': 76,
+  'src/components/LlmStatusIndicator.ts': 1,
+  'src/components/Map.ts': 9,
+  'src/components/MapPopup.ts': 38,
+  'src/components/ProActivationChip.ts': 3,
+  'src/components/SignupLifecycleOverlay.ts': 12,
+  'src/components/SpeciesComebackPanel.ts': 1, // the placeholder emoji
+  'src/components/TechReadinessPanel.ts': 1, // the loading hourglass glyph
+  'src/components/WatchlistEditor.ts': 7,
+  'src/components/about-you-card-styles.ts': 7,
+  'src/components/checkout-failure-banner.ts': 3,
+  'src/components/payment-failure-banner.ts': 4,
+  'src/components/watchlist-modal.ts': 1,
+  'src/utils/desktop-sign-in-waiting.ts': 1,
+  'src/utils/export-report.ts': 6,
+  'src/utils/terminal-chart.ts': 1, // chart modal and stock research overlay
+  'src/utils/widget-sanitizer.ts': 6, // a sandboxed iframe document with its own :root
 };
 const SCALE = new Set([9, 10, 11, 12, 14, 18, 24, 32]);
 const isOffScale = (d) => d.prop === 'font-size' && sizePx(d.value) !== null && sizePx(d.value) >= 9 && !SCALE.has(sizePx(d.value));
@@ -342,6 +382,19 @@ describe('panel type scale', () => {
   it('keeps sizes on the type scale, outside the listed files', () => {
     const found = counts(DECLS.filter(isOffScale).map((d) => d.file));
     assert.deepEqual(found, OFF_SCALE, 'use a step of the type scale (--fs-2xs … --fs-3xl), and lower the count when one is fixed');
+  });
+
+  it('sizes text with tokens, outside the listed files', () => {
+    const found = counts(DECLS.filter((d) => d.prop === 'font-size' && sizePx(d.value) !== null).map((d) => d.file));
+    assert.deepEqual(found, LITERAL_SIZE, 'use a role token (calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))), and lower the count when one is fixed');
+  });
+
+  it('keeps fixed sizes in the Happy panels and the War Room to TV mode and glyphs', () => {
+    const fixed = DECLS.filter((d) => /happy-theme|investigation-war-room|ProgressChartsPanel|SpeciesComebackPanel/.test(d.file)
+      && d.prop === 'font-size' && sizePx(d.value) !== null)
+      .map((d) => `${d.file.split('/').pop()} ${d.selector}`)
+      .filter((s) => !/\[data-tv-mode\]|\.counter-icon|SpeciesComebackPanel\.ts inline/.test(s));
+    assert.deepEqual(fixed, [], 'size Happy and War Room panel text with the role tokens; only TV mode and glyphs keep a fixed size');
   });
 
   it('sets panel weights with tokens, outside the listed files', () => {
