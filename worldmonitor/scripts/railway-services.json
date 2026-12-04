@@ -745,7 +745,7 @@
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json"
     ],
-    "cronSchedule": "*/30 * * * *",
+    "cronSchedule": "7,37 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
   },
   {
@@ -1482,6 +1482,7 @@
       "scripts/_upstash-rest.mjs",
       "scripts/_wb-tech-readiness-projection.cjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/main-module.mjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -1489,6 +1490,7 @@
       "scripts/seed-bundle-relay-backup.mjs",
       "scripts/seed-climate-news.mjs",
       "scripts/seed-global-tenders.mjs",
+      "scripts/seed-hormuz-monitor.mjs",
       "scripts/seed-ucdp-events.mjs",
       "scripts/seed-usa-spending.mjs",
       "scripts/seed-wb-indicators.mjs",

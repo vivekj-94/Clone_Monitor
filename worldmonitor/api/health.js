@@ -720,6 +720,7 @@ const STANDALONE_KEYS = {
   forecastFredDcoilwtico:   'economic:fred:v1:DCOILWTICO:0',
   marketImplications:       'intelligence:market-implications:v1',
   hormuzTracker:            'supply_chain:hormuz_tracker:v1',
+  hormuzMonitor:            'supply_chain:hormuz_monitor:v1',
   simulationPackageLatest:  'forecast:simulation-package:latest',
   simulationOutcomeLatest:  'forecast:simulation-outcome:latest',
   newsThreatSummary:        'news:threat:summary:v1',
@@ -1749,9 +1750,12 @@ const SEED_META = {
       activationKey: 'seed-activated:readout:digest',
     },
   },
-  forecasts:        { key: 'seed-meta:forecast:predictions',       maxStaleMin: 90 },
+  // seed-forecasts runs hourly and every deploy that touches its watched
+  // scripts kills a run in progress, so one killed run leaves ~2 h between good
+  // writes. 150 min absorbs that one miss and still alarms after two.
+  forecasts:        { key: 'seed-meta:forecast:predictions',       maxStaleMin: 150 },
   forecastProbabilityTrail: {
-    key: 'seed-meta:forecast:probability-trail', maxStaleMin: 90,
+    key: 'seed-meta:forecast:probability-trail', maxStaleMin: 150,
     activationKey: 'seed-activated:forecast:probability-trail',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9353, activationKey: 'seed-activated:forecast:probability-trail' },
   },
@@ -1760,7 +1764,7 @@ const SEED_META = {
     activationKey: 'seed-activated:forecast:archive',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9353, activationKey: 'seed-activated:forecast:archive' },
   },
-  forecastsBootstrap: { key: 'seed-meta:forecast:predictions-bootstrap', maxStaleMin: 90 }, // Same cron. Monitored separately: the fast tier now hydrates from the dashboard list, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
+  forecastsBootstrap: { key: 'seed-meta:forecast:predictions-bootstrap', maxStaleMin: 150 }, // Same cron and budget as forecasts. Monitored separately: the fast tier now hydrates from the dashboard list, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
   forecastResolutions: { key: 'seed-meta:forecast:resolutions',     maxStaleMin: 2160 }, // daily Bet-2 resolver; 36h catches a missed cron without flapping on normal daily jitter
   forecastScorecard:   { key: 'seed-meta:forecast:scorecard',       maxStaleMin: 2160 }, // scorecard extra key written by seed-forecast-resolutions
   // #7070 shadow calibration map, extra key of seed-forecast-resolutions.
@@ -2047,6 +2051,13 @@ const SEED_META = {
     },
   }, // 15min bundle member; three missed runs should alert before the 14d chart ages materially.
   hormuzTracker:     { key: 'seed-meta:supply_chain:hormuz_tracker',  maxStaleMin: 2880 }, // daily cron; 2880min = 48h = 2x interval
+  hormuzMonitor:     {
+    key: 'seed-meta:supply_chain:hormuz_monitor',
+    maxStaleMin: 120,
+    maxContentAgeMin: 360,
+    activationKey: 'seed-activated:supply-chain:hormuz-monitor',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 11725, activationKey: 'seed-activated:supply-chain:hormuz-monitor' },
+  }, // 30min bundle member (seed-bundle-relay-backup); 120min = 4x interval, 360min content age, bridged until first publish
   earningsCalendar:  { key: 'seed-meta:market:earnings-calendar',     maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   econCalendar:      { key: 'seed-meta:economic:econ-calendar',       maxStaleMin: 1440 }, // 12h cron; 1440min = 24h = 2x interval
   cotPositioning:    { key: 'seed-meta:market:cot',                   maxStaleMin: 14400 }, // weekly CFTC release; 14400min = 10d = 1.4x interval (weekend + delay buffer)
@@ -3152,6 +3163,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
   'ukmtoIncidents',
+  'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
   // hourly bundle publishes the first summary. The seeder writes a durable
@@ -3411,6 +3423,7 @@ const ACTIVATION_MARKERS = {
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
+  hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
   // Written by the PizzINT archive's Lua (scripts/shared/pizzint-history.cjs).
