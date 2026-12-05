@@ -290,10 +290,10 @@
           "Dashboard Pro đầy đủ (1 người dùng được đặt tên)",
           "REST API + SDK chính thức (npm, PyPI, RubyGems, Go)",
           "Bao gồm License / API key",
-          "Luồng dữ liệu thời gian thực",
+          "Webhook sự kiện & cảnh báo theo lịch",
           "60 yêu cầu/phút",
           "Bao gồm 1.000 yêu cầu/ngày (REST + MCP kết hợp; một lệnh gọi MCP trực tiếp tính là 2-3)",
-          "Thông báo Webhook"
+          "5 đăng ký webhook · 500 lần gửi/ngày"
         ],
         "highlightFeatures": [
           "Sử dụng thương mại — chỉ nội bộ, không dành cho khách hàng"
@@ -304,7 +304,7 @@
         "features": [
           "Tất cả trong Pro + API",
           "Bảng điều khiển dùng chung của nhóm",
-          "10,000 yêu cầu API mỗi ngày, có thể tăng thêm theo hợp đồng",
+          "10.000 yêu cầu API/ngày & giới hạn webhook/feed tùy chỉnh (tăng thêm theo hợp đồng)",
           "Hỗ trợ chuyên dụng",
           "Tích hợp tùy chỉnh",
           "Bảo đảm SLA (theo hợp đồng)",
@@ -323,7 +323,7 @@
         "features": [
           "Tất cả trong API Starter",
           "Quyền phân phối lại R1–R3 cho các sản phẩm hướng tới khách hàng",
-          "300 yêu cầu/phút",
+          "300 yêu cầu/phút · 25 đăng ký webhook (5.000 lần gửi/ngày)",
           "10.000 yêu cầu/ngày (REST + MCP kết hợp; một cuộc gọi MCP trực tiếp tính là 2-3)",
           "5 giấy phép Pro — mời người dùng bằng bất kỳ tên miền email doanh nghiệp nào",
           "Bảng điều khiển dùng chung của nhóm",
@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "Black Friday: Giảm {{percent}}% Pro Yearly",
       "srReferencePrice": "So với:",
       "srOfferPrice": "Giá ưu đãi:",
-      "stripEnds": "Kết thúc {{date}}.",
+      "stripEnds": "Gia hạn — kết thúc {{date}}.",
       "cancelNote": "Hủy bất kỳ lúc nào. Hủy trước khi năm đầu tiên kết thúc và bạn sẽ không bị tính phí lần nữa.",
       "annualNoteShort": "{{perMonth}}/tháng, thanh toán hàng năm. Sau đó {{listPrice}}/năm.",
       "annualNoteShortYearlyOnly": "Sau đó {{listPrice}}/năm."
@@ -384,6 +384,10 @@
       "title": "Chạy riêng của bạn, miễn phí",
       "body": "World Monitor là mã nguồn mở (AGPL-3.0). Tự lưu trữ dashboard mà không tốn chi phí và kết nối AI của riêng bạn: OpenAI API, OpenRouter, Ollama cục bộ hoặc bất kỳ endpoint tương thích OpenAI nào. Không cần tài khoản hay gói dịch vụ nào. Các tính năng Pro được phục vụ từ đám mây của chúng tôi vẫn cần khóa Pro trên máy tính để bàn.",
       "link": "Hướng dẫn tự lưu trữ"
+    },
+    "wechatPass": {
+      "cta": "Thanh toán bằng WeChat Pay",
+      "note": "¥199 ở Trung Quốc đại lục cho 30 ngày Pro, thanh toán một lần. Không tự động gia hạn."
     }
   },
   "welcome": {

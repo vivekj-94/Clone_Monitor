@@ -357,54 +357,27 @@ describe('unit-built-output nested dependency cache', () => {
 
 describe('shipped desktop Node coverage (#5909, #9906)', () => {
   const steps = YAML.parse(testWorkflow).jobs.sidecar.steps;
-  const cache = steps.find((step) => step.name === 'Restore the shipped Node.js runtime');
-  const download = steps.find((step) => step.name === 'Download the shipped Node.js runtime');
+  const setup = steps.find((step) => step.name === 'Setup the shipped Node.js runtime');
+  const bundle = steps.find((step) => step.name === 'Bundle the shipped Node.js runtime');
   const build = steps.find((step) => step.name === 'Build the sidecar handler bundles');
   const shippedTest = steps.find((step) => step.name === 'Test sidecar with the shipped Node.js runtime');
 
-  it('tests the shared downloader output after the repository Node suite', () => {
-    assert.ok(cache && download && build && shippedTest);
+  it('installs and copies the pinned runtime after the repository Node suite', () => {
+    assert.ok(setup && bundle && build && shippedTest);
     const repoSuite = steps.findIndex((step) => step.run === 'npm run test:sidecar');
     assert.ok(repoSuite >= 0);
-    assert.ok(steps.indexOf(cache) > repoSuite);
-    assert.ok(steps.indexOf(download) > steps.indexOf(cache));
-    assert.ok(steps.indexOf(shippedTest) > steps.indexOf(download));
+    assert.ok(steps.indexOf(setup) > repoSuite);
+    assert.ok(steps.indexOf(setup) > steps.indexOf(build), 'Node 24 must build the handler bundles before setup-node switches the job to the shipped runtime');
+    assert.ok(steps.indexOf(bundle) > steps.indexOf(setup));
+    assert.ok(steps.indexOf(shippedTest) > steps.indexOf(bundle));
     assert.ok(steps.indexOf(shippedTest) > steps.indexOf(build));
-    assert.match(download.run, /bash scripts\/download-node\.sh --target x86_64-unknown-linux-gnu && exit 0/);
-    assert.equal(download.env?.NODE_VERSION, undefined, 'CI must use the same pin as the release downloader');
-    for (const step of [download, build, shippedTest]) assert.equal(step['continue-on-error'], undefined);
-    for (const step of [build, shippedTest]) assert.equal(step.if, undefined);
+    assert.match(setup.uses, /^actions\/setup-node@[a-f0-9]{40}$/);
+    assert.equal(setup.with?.['node-version-file'], 'scripts/bundled-node-version');
+    assert.equal(setup.with?.architecture, 'x64');
+    assert.equal(bundle.run, 'node scripts/bundle-node-runtime.mjs --target x86_64-unknown-linux-gnu');
+    for (const step of [setup, bundle, build, shippedTest]) assert.equal(step['continue-on-error'], undefined);
+    for (const step of [setup, bundle, build, shippedTest]) assert.equal(step.if, undefined);
   });
-
-  // A hit skips the downloader, so the key must change whenever the pinned
-  // version or the verification in the script does.
-  it('caches only the verified runtime, keyed on the downloader script', () => {
-    assert.match(cache.uses, /^actions\/cache@[a-f0-9]{40}$/);
-    assert.equal(cache.with.path, 'src-tauri/sidecar/node');
-    assert.equal(cache.with.key, "shipped-node-x86_64-unknown-linux-gnu-${{ hashFiles('scripts/download-node.sh') }}");
-    assert.equal(cache.with['restore-keys'], undefined);
-    assert.equal(download.if, `steps.${cache.id}.outputs.cache-hit != 'true'`);
-  });
-
-  for (const [failures, status] of [[2, 0], [3, 1]]) {
-    it(`retries the download: ${failures} failures exit ${status}`, () => {
-      const dir = mkdtempSync(resolve(tmpdir(), 'wm-shipped-node-download-'));
-      try {
-        mkdirSync(resolve(dir, 'scripts'));
-        mkdirSync(resolve(dir, 'tools'));
-        writeFileSync(resolve(dir, 'scripts/download-node.sh'),
-          `n=$(cat count 2>/dev/null || echo 0); n=$((n + 1)); echo $n > count\n[ "$n" -gt ${failures} ]\n`);
-        writeFileSync(resolve(dir, 'tools/sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-        const result = spawnSync('bash', ['-e', '-c', download.run], {
-          cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${resolve(dir, 'tools')}:${process.env.PATH}` },
-        });
-        assert.equal(result.status, status, result.stderr);
-        assert.equal(readFileSync(resolve(dir, 'count'), 'utf8').trim(), String(Math.min(failures + 1, 3)));
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    });
-  }
 
   for (const exitCode of [0, 37]) {
     it(`uses the bundled binary and preserves suite exit ${exitCode}`, () => {
@@ -505,6 +478,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/dashboard-lcp-attribution.spec.ts',
   'e2e/keyword-spike-flow.spec.ts',
   'e2e/breaking-news-banner-provenance.spec.ts',
+  'e2e/breaking-news-physical-badge.spec.ts',
   'e2e/dompurify-regression.spec.ts',
   'e2e/a11y-axe-scan.spec.ts',
   'e2e/map-overlay-marker-budget.spec.ts',
@@ -590,6 +564,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/oref-subscription-lifecycle.spec.ts',
   'e2e/rag-vector-store.spec.ts',
   'e2e/reservoir-levels.spec.ts',
+  'e2e/verify-physical.spec.ts',
   'e2e/zoom-hidden-marker-hits.spec.ts',
 ] as const;
 
@@ -673,7 +648,8 @@ const REQUIRED_DESKTOP_CONFIG_INPUTS = [
   'CHANGELOG.md',
   'scripts/check-desktop-build-env.mjs',
   'scripts/check-rust-security-floors.mjs',
-  'scripts/download-node.sh',
+  'scripts/bundle-node-runtime.mjs',
+  'scripts/bundled-node-version',
 ] as const;
 
 const REQUIRED_DESKTOP_RUST_INPUTS = [
@@ -3320,6 +3296,53 @@ describe('docker-publish conditions', () => {
       assert.ok(gate >= 0 && gate < firstBuild, `${command} must run before the first Docker build`);
       assert.equal(job.steps[gate].if, "matrix.image == 'worldmonitor-selfhosted'");
       assert.equal(job.steps[gate]['continue-on-error'], undefined);
+    }
+  });
+
+  // A release tag can be published days after it was cut and never receives a
+  // newer snapshot, so tag runs judge freshness as of the tagged commit
+  // (v2.11.9 was refused by both image workflows on 2026-12-05).
+  it('pins snapshot freshness to the tagged commit date on release-tag runs only', () => {
+    const selfHosted = YAML.parse(read(resolve(workflowsDir, 'docker-publish-self-hosted.yml')));
+    const jobs = [
+      { steps: dockerPublish.jobs.docker.steps, gate: "github.ref_type == 'tag'" },
+      {
+        steps: (Object.values(selfHosted.jobs) as Array<{ steps?: Array<Record<string, any>> }>)
+          .find((job) => job.steps?.some((step) => step.run === 'node scripts/check-crawlable-live-pulse.mjs'))!.steps!,
+        gate: "github.ref_type == 'tag' && matrix.image == 'worldmonitor-selfhosted'",
+      },
+    ];
+    for (const { steps, gate } of jobs) {
+      const pins = steps.filter((step: { name?: string }) => step.name === 'Pin snapshot freshness to the release commit');
+      assert.equal(pins.length, 1);
+      const pin = steps.indexOf(pins[0]);
+      for (const command of ['node scripts/check-crawlable-live-pulse.mjs', 'node scripts/github-stars-snapshot.mjs']) {
+        assert.ok(pin < steps.findIndex((step: { run?: string }) => step.run === command), `the pin must precede ${command}`);
+      }
+      assert.equal(pins[0].if, gate);
+
+      // Run the step against a commit made at 02:30 on 2026-11-27 in UTC+4,
+      // which is 22:30 UTC on 2026-11-26: the pinned date is the UTC calendar date.
+      const repo = mkdtempSync(resolve(tmpdir(), 'wm-snapshot-pin-'));
+      try {
+        const git = (...args: string[]) => execFileSync('git', args, {
+          cwd: repo,
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+            GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+            GIT_COMMITTER_DATE: '2026-11-27T02:30:00+04:00',
+          },
+        });
+        git('init', '-q');
+        git('commit', '-q', '--allow-empty', '-m', 'release');
+        const envFile = resolve(repo, 'github-env');
+        writeFileSync(envFile, '');
+        execFileSync('bash', ['-c', pins[0].run], { cwd: repo, env: { ...process.env, GITHUB_ENV: envFile, TZ: 'Asia/Dubai' } });
+        assert.equal(readFileSync(envFile, 'utf8'), 'SNAPSHOT_FRESHNESS_AS_OF=2026-11-26\n');
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
     }
   });
 

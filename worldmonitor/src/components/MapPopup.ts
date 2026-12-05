@@ -9,6 +9,7 @@ import { renderCrossBorderPopup } from './cross-border-marker';
 import type { RadiationObservation } from '@/services/radiation';
 import { UNDERSEA_CABLES } from '@/config/geo-map';
 import type { StartupHub, Accelerator, TechHQ, CloudRegion } from '@/config/tech-geo';
+import type { AIResearchLab, AIResearchLabSite } from '@/types';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
@@ -16,6 +17,7 @@ import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
 import { eventTimeFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
+import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
 import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
@@ -144,7 +146,7 @@ function fmtDelayMin(min: number | undefined): string {
 /** A news marker's popup: its title and, when known, the cluster's corroboration (#9213). */
 type NewsPopupData = Pick<NewsLocationMarker, 'title' | 'corroboration'>;
 
-export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
+export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
 
 interface TechEventPopupData {
   id: string;
@@ -283,7 +285,7 @@ interface StorageFacilityPopupData {
 
 interface PopupData {
   type: PopupType;
-  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
+  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
   relatedNews?: NewsItem[];
   x: number;
   y: number;
@@ -1013,6 +1015,8 @@ export class MapPopup {
         return this.renderDatacenterClusterPopup(data.data as DatacenterClusterData);
       case 'ais':
         return this.renderAisPopup(data.data as AisDisruptionEvent);
+      case 'hormuzBypass':
+        return renderHormuzBypassPopup(data.data as HormuzBypassPopupData);
       case 'protest':
         return this.renderProtestPopup(data.data as SocialUnrestEvent);
       case 'protestCluster':
@@ -1045,6 +1049,8 @@ export class MapPopup {
         return this.renderTechHQPopup(data.data as TechHQ);
       case 'accelerator':
         return this.renderAcceleratorPopup(data.data as Accelerator);
+      case 'aiLab':
+        return this.renderAILabSitePopup(data.data as AIResearchLabSite);
       case 'techEvent':
         return this.renderTechEventPopup(data.data as TechEventPopupData);
       case 'techHQCluster':
@@ -1539,7 +1545,7 @@ export class MapPopup {
         if (photoSrc) {
           const photoLink = live.photoLink ? sanitizeUrl(live.photoLink) : '#';
           const credit = live.photoCredit ? `<span class="flight-photo-credit">\u00a9 ${escapeHtml(live.photoCredit)}</span>` : '';
-          photoHtml = `<div class="flight-photo"><a href="${photoLink}" target="_blank" rel="noopener"><img src="${photoSrc}" alt="${escapeHtml(live.callsign)}" style="width:100%;border-radius:4px;display:block"></a>${credit}</div>`;
+          photoHtml = `<div class="flight-photo"><a href="${photoLink}" target="_blank" rel="noopener"><img src="${photoSrc}" alt="${escapeHtml(live.callsign)}" loading="lazy" decoding="async" style="width:100%;border-radius:4px;display:block"></a>${credit}</div>`;
         }
       }
 
@@ -3114,6 +3120,73 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ` : ''}
       </div>
+    `;
+  }
+
+  private renderAILabSitePopup(site: AIResearchLabSite): string {
+    const place = [site.city, countryLabel(site.country)].filter(Boolean).map(v => escapeHtml(String(v))).join(', ');
+    const close = `<button class="popup-close" aria-label="${t('common.close')}">×</button>`;
+    const [only] = site.labs;
+    if (site.labs.length === 1 && only) {
+      return `
+      <div class="popup-header ai-lab">
+        <span class="popup-title">🤖 ${escapeHtml(only.name)}</span>
+        <span class="popup-badge">${this.aiLabTypeLabel(only)}</span>
+        ${close}
+      </div>
+      <div class="popup-body">
+        <div class="popup-subtitle">${place}</div>
+        ${this.renderAILabDetails(only)}
+      </div>
+    `;
+    }
+    const entries = site.labs.map(lab => `
+        <div class="ai-lab-site-entry">
+          <div class="ai-lab-site-name"><strong>${escapeHtml(lab.name)}</strong> · ${this.aiLabTypeLabel(lab)}</div>
+          ${this.renderAILabDetails(lab)}
+        </div>
+      `).join('');
+    return `
+      <div class="popup-header ai-lab cluster">
+        <span class="popup-title">🤖 ${escapeHtml(site.city ?? countryLabel(site.country))}</span>
+        <span class="popup-badge">${escapeHtml(t('popups.aiLab.labsCount', { count: String(site.labs.length) }))}</span>
+        ${close}
+      </div>
+      <div class="popup-body">
+        <div class="popup-subtitle">${place}</div>
+        ${entries}
+      </div>
+    `;
+  }
+
+  private aiLabTypeLabel(lab: AIResearchLab): string {
+    const typeKey = lab.type === 'research institute' ? 'researchInstitute' : lab.type;
+    return escapeHtml(t(`popups.aiLab.types.${typeKey}`));
+  }
+
+  private renderAILabDetails(lab: AIResearchLab): string {
+    return `
+        <div class="popup-stats">
+          ${lab.parent ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.aiLab.parent')}</span>
+            <span class="stat-value">${escapeHtml(lab.parent)}</span>
+          </div>
+          ` : ''}
+          ${lab.foundedYear ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.aiLab.founded')}</span>
+            <span class="stat-value">${lab.foundedYear}</span>
+          </div>
+          ` : ''}
+        </div>
+        ${lab.focusAreas && lab.focusAreas.length > 0 ? `
+        <div class="popup-notable">
+          <span class="notable-label">${t('popups.aiLab.focusAreas')}</span>
+          <span class="notable-list">${lab.focusAreas.map(f => escapeHtml(f)).join(', ')}</span>
+        </div>
+        ` : ''}
+        ${lab.description ? `<p class="popup-description">${escapeHtml(lab.description)}</p>` : ''}
     `;
   }
 

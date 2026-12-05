@@ -34,6 +34,15 @@ import {
   type SignUpToSignInSwitch,
 } from '../../shared/clerk-sign-up-escape';
 import type { SignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
+import {
+  AUTH_BLOCKED_HINT,
+  AUTH_UNAVAILABLE_DOM_EVENT,
+  classifyAuthUnavailableThrown,
+  isAuthUnavailableAction,
+  isChineseInAppBrowserUserAgent,
+  type AuthUnavailableDomDetail,
+  type AuthUnavailableReason,
+} from '../../shared/checkout-unavailable-telemetry';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { isDesktopRuntime } from '@/config/desktop-runtime';
 import { showToast } from '@/utils/toast';
@@ -62,6 +71,8 @@ export function isClerkAuthEnabled(): boolean {
 }
 
 let clerkInstance: ClerkInstance | null = null;
+/** Last non-PII error summary from a failed initClerk() attempt, cleared on success. */
+let lastHydrationError: { name: string; message: string } | null = null;
 /** True once Frontend API calls go through the desktop Rust relay (#9396). */
 let desktopRelayActive = false;
 const PRODUCTION_CLERK_FAPI_HOST = 'clerk.worldmonitor.app';
@@ -248,15 +259,43 @@ export function clerkRuntimeLoadOptions(desktop: boolean): { standardBrowser?: f
 
 let umdLoadPromise: Promise<void> | null = null;
 
+/** Bound Clerk UMD <script> injection so a blackholed CDN never spins forever. */
+export const CLERK_SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+
 /** Inject a <script> from the Frontend API and resolve on load. */
-function injectScript(src: string, attrs?: Record<string, string>): Promise<void> {
+export function injectScript(
+  src: string,
+  attrs?: Record<string, string>,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
     const script = document.createElement('script');
     script.src = src;
     script.async = true;
     if (attrs) for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
-    script.addEventListener('load', () => resolve(), { once: true });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      // Leave the tag in the document. The download keeps going and the
+      // browser still runs the script when it arrives; clerk.browser.js then
+      // looks up its key with document.querySelector, so a removed tag makes
+      // it throw "Missing publishableKey". A late run that succeeds sets
+      // window.Clerk, which the next loadClerkUmd() call picks up.
+      const err = new Error(`[clerk] timed out loading ${src}`);
+      err.name = 'TimeoutError';
+      reject(err);
+    }, timeoutMs);
+    script.addEventListener('load', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
     script.addEventListener('error', () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       script.remove();
       reject(new Error(`[clerk] failed to load ${src}`));
     }, { once: true });
@@ -367,12 +406,14 @@ export async function initClerk(): Promise<void> {
         ...clerkRuntimeLoadOptions(desktopRelay),
       } as Parameters<typeof clerk.load>[0]);
       clerkInstance = clerk;
+      lastHydrationError = null;
       installClerkVirtualLinkGuard(window);
       installSignUpEscapeToSignIn(clerk);
       installSignInEscapeToSignUp(clerk);
       attachPendingSubscribers();
     } catch (e) {
       loadPromise = null; // allow retry on next call
+      lastHydrationError = summarizeClerkHydrationError(e);
       // Flip auth isPending → false for queued subscribers even though
       // clerkInstance stays null. Without this, surfaces that defer while
       // auth is pending (Pro banner #5728, AuthHeaderWidget skeletons)
@@ -468,18 +509,60 @@ export function getClerk(): ClerkInstance | null {
 // time out script loads from Cloudflare-fronted third-party hosts like
 // clerk.worldmonitor.app — a `clerk-load-failed` there is environmental
 // (Great-Firewall-class), not actionable, and not a Clerk-CDN-outage
-// signal (WORLDMONITOR-T7). A real CDN outage still alarms via every
-// other browser, so the load-failure capture keeps its value.
-const CN_INAPP_BROWSER_RE = /MicroMessenger|Weibo|QQBrowser|UCBrowser|baiduboxapp/i;
+// Chinese in-app WebViews (WeChat, Weibo, QQ, UC, Baidu) routinely fail to
+// reach Clerk's CDN due to local network/WebView policies rather than an
+// outage on our side; dropping their `clerk-load-failed` events keeps both
+// Sentry and the daily auth-unavailable readout focused on actionable signal
+// (WORLDMONITOR-T7). A real CDN outage still alarms via every other browser,
+// so the load-failure capture keeps its value.
+
+/**
+ * Map a dashboard Clerk surface failure reason + thrown error to the closed
+ * `auth-unavailable` telemetry vocabulary shared with `/pro` and the daily
+ * readout evaluator. Exported for testing.
+ */
+export function toDashboardAuthUnavailableReason(
+  reason: string,
+  err: unknown,
+): AuthUnavailableReason {
+  if (reason === 'desktop-browser-sign-in') return 'desktop_sign_in_failed';
+  if (
+    reason === 'ui-components-not-ready'
+    || reason === 'sign-up-escape'
+    || reason === 'sign-in-escape'
+  ) {
+    return 'auth_open_failed';
+  }
+  return classifyAuthUnavailableThrown(err);
+}
 
 // Report a Clerk UI-open failure as a single handled Sentry event. The deferred
 // Sentry queue keeps @sentry/browser behind the shared scheduler, and telemetry
 // stays strictly best-effort — it must never throw into a click handler.
 function captureClerkSurfaceFailure(action: string, err: unknown, reason: string): void {
-  if (reason === 'clerk-load-failed' && typeof navigator !== 'undefined' && CN_INAPP_BROWSER_RE.test(navigator.userAgent)) return;
+  if (reason === 'clerk-load-failed' && isChineseInAppBrowserUserAgent()) return;
+  if (
+    isAuthUnavailableAction(action)
+    && typeof window !== 'undefined'
+    && typeof window.dispatchEvent === 'function'
+    && typeof CustomEvent === 'function'
+  ) {
+    try {
+      const detail: AuthUnavailableDomDetail = {
+        reason: toDashboardAuthUnavailableReason(reason, err),
+        action,
+      };
+      window.dispatchEvent(new CustomEvent<AuthUnavailableDomDetail>(AUTH_UNAVAILABLE_DOM_EVENT, { detail }));
+    } catch {
+      /* best-effort telemetry */
+    }
+  }
+  const normalized = err instanceof Error ? err : new Error(String(err));
+  const errorName = normalized.name || 'Error';
   enqueueSentryCall((Sentry) => {
-    Sentry.captureException(err instanceof Error ? err : new Error(String(err)), {
-      tags: { surface: 'clerk', action, reason },
+    Sentry.captureException(normalized, {
+      tags: { surface: 'clerk', action, reason, kind: 'auth_surface_failed' },
+      fingerprint: ['dashboard-clerk', action, reason, errorName],
     });
   });
 }
@@ -492,7 +575,7 @@ export interface ClerkSurfaceFailureEffects {
 
 const defaultSurfaceFailureEffects: ClerkSurfaceFailureEffects = {
   notify: (message) => {
-    if (typeof document !== 'undefined') showToast(message, 6000);
+    if (typeof document !== 'undefined') showToast(message, 10_000);
   },
   capture: captureClerkSurfaceFailure,
   log: (message, err) => console.error(message, err),
@@ -512,7 +595,7 @@ export function reportClerkSurfaceFailure(
   effects.log(`[clerk] ${action} failed (${reason}):`, err);
   effects.capture(action, err, reason);
   const what = action === 'open-sign-in' ? 'Sign in' : 'Create account';
-  effects.notify(`${what} could not open. Check your connection and try again.`);
+  effects.notify(`${what} could not open. ${AUTH_BLOCKED_HINT}`);
 }
 
 function scheduleNextFrame(cb: () => void): void {
@@ -649,6 +732,25 @@ async function startDesktopBrowserSignIn(openInApp: () => void): Promise<void> {
 /** Open the Clerk sign-in modal. */
 export function openSignIn(): void {
   openClerkSurface('open-sign-in');
+}
+
+function summarizeClerkHydrationError(err: unknown): { name: string; message: string } {
+  const sanitize = (raw: string): string => raw.replace(/\?[^\s'"`)]+/g, '').slice(0, 160);
+  if (err instanceof Error) {
+    return {
+      name: (err.name || 'Error').slice(0, 64),
+      message: sanitize(err.message || ''),
+    };
+  }
+  return {
+    name: 'ThrownValue',
+    message: sanitize(String(err)),
+  };
+}
+
+/** Last non-PII Clerk initialization failure, or null if not failed / since recovered. */
+export function getClerkHydrationError(): { name: string; message: string } | null {
+  return lastHydrationError ? { ...lastHydrationError } : null;
 }
 
 export function isClerkReady(): boolean {

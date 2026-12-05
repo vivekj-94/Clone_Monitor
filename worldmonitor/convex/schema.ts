@@ -1010,14 +1010,26 @@ export default defineSchema({
     attemptedAt: v.number(),
   }).index("by_userId", ["userId"]),
 
+  // One row per pass reminder sent, so a reminder booked again for the same
+  // end (a partial refund, a redelivered webhook) after Resend's 24-hour
+  // idempotency window does not mail the buyer twice.
+  passReminderSends: defineTable({
+    userId: v.string(),
+    accessUntil: v.number(),
+    sentAt: v.number(),
+  }).index("by_userId_accessUntil", ["userId", "accessUntil"]),
+
   dunningEmails: defineTable({
     dodoSubscriptionId: v.string(),
     step: v.union(
       v.literal("dunning_day0"),
       v.literal("dunning_day3"),
+      v.literal("dunning_day6"),
       v.literal("dunning_day7"),
       v.literal("dunning_day10"),
+      v.literal("dunning_day14"),
       v.literal("dunning_day18"),
+      v.literal("dunning_day21"),
       v.literal("dunning_day25"),
       v.literal("winback_day30"),
       // Paid-through cancellation confirmation (#7314). Shares this ledger
@@ -1259,6 +1271,10 @@ export default defineSchema({
     country: v.optional(v.string()), // ISO 3166-1 alpha-2; CLIENT-REPORTED — see warning above
     firstSeenAt: v.number(),
     lastSeenAt: v.number(),
+    // When `email` was last written from the Clerk identity. Unlike
+    // lastSeenAt, settings writes never move it, so it dates the address
+    // (#6335 freshness rule). Absent on rows written before it existed.
+    emailSeenAt: v.optional(v.number()),
     // Terms-of-service assent (#6976). Written at the two moments the user is
     // actually shown the documents: account creation, and checkout start (the
     // assent line sits immediately above every CTA). Both write the version
@@ -1677,7 +1693,10 @@ export default defineSchema({
     // recent rows (within the staleness window), so it queries this index with a
     // range on occurredAt instead of collecting the user's whole (unbounded,
     // rawPayload-carrying) payment history — keeps the guard fail-open.
-    .index("by_userId_occurredAt", ["userId", "occurredAt"]),
+    .index("by_userId_occurredAt", ["userId", "occurredAt"])
+    // Pass coverage (passCandidatesAt) reads only a user's pass charges, never
+    // their whole payment history.
+    .index("by_userId_planKey", ["userId", "planKey"]),
 
   paymentReconciliationAttempts: defineTable({
     dodoPaymentId: v.string(),

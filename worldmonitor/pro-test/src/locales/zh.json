@@ -290,10 +290,10 @@
           "完整 Pro 仪表板（1 个命名用户）",
           "REST API + 官方 SDK（npm、PyPI、RubyGems、Go）",
           "包含许可证 / API 密钥",
-          "实时数据流",
+          "事件Webhook及定时提醒",
           "60 请求/分钟",
           "包含 1,000 请求/天（REST + MCP 合计；一次实时 MCP 调用计为 2-3）",
-          "Webhook 通知"
+          "5个Webhook订阅·每天500条投递"
         ],
         "highlightFeatures": [
           "商业用途 — 仅内部使用，不面向客户"
@@ -304,7 +304,7 @@
         "features": [
           "Pro + API 的所有功能",
           "团队共享仪表板",
-          "每天 10,000 次 API 请求，签约可提高额度",
+          "每天10,000个API请求及自定义Webhook/Feed限额（可按合同调整）",
           "专属支持",
           "自定义集成",
           "SLA 保证（按合同提供）",
@@ -323,7 +323,7 @@
         "features": [
           "涵盖 API Starter 的全部内容",
           "用于面向客户产品的 R1–R3 再分发权",
-          "300 次请求/分钟",
+          "每分钟300个请求·25个Webhook订阅（每天5,000条投递）",
           "每天包含 10,000 次请求（REST + MCP 合计；一次实时 MCP 调用计为 2-3 次）",
           "5 个 Pro 许可证 — 邀请使用任何企业电子邮件域名的用户",
           "团队共享仪表板",
@@ -375,7 +375,7 @@
       "monthlyNoteYearlyOnly": "黑色星期五：Pro 年度版立省 {{percent}}%",
       "srReferencePrice": "对比：",
       "srOfferPrice": "优惠价：",
-      "stripEnds": "截至 {{date}}。",
+      "stripEnds": "已延长 — 截至 {{date}}。",
       "cancelNote": "随时可取消。在首年结束前取消，不会再次收费。",
       "annualNoteShort": "{{perMonth}}/月，按年计费。之后 {{listPrice}}/年。",
       "annualNoteShortYearlyOnly": "之后 {{listPrice}}/年。"
@@ -384,6 +384,10 @@
       "title": "自己运行，完全免费",
       "body": "World Monitor 是开源软件（AGPL-3.0）。可免费自行托管仪表板，并连接自己的 AI：你的 OpenAI API、OpenRouter、本地 Ollama 或任何兼容 OpenAI 的端点。无需账户和计划。从我们云端提供的 Pro 功能仍需 Pro 桌面密钥。",
       "link": "自行托管指南"
+    },
+    "wechatPass": {
+      "cta": "使用微信支付",
+      "note": "中国大陆 ¥199，Pro 30 天，一次性付款，不自动续费。"
     }
   },
   "welcome": {

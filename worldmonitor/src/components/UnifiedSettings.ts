@@ -1,4 +1,8 @@
-import { CANONICAL_FEEDS, INTEL_SOURCES, SOURCE_REGION_MAP } from '@/config/feeds';
+import {
+  CANONICAL_FEEDS_META as CANONICAL_FEEDS,
+  INTEL_SOURCES_META as INTEL_SOURCES,
+  SOURCE_REGION_MAP,
+} from '@/config/feeds-meta';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { openExternalUrl } from '@/services/external-navigation';
 import { THEATER_PRESETS, getTheaterPreset, getTheaterPresetEnableList, resolveTheaterPresetSources, type TheaterPreset } from '@/config/theater-presets';
@@ -57,6 +61,7 @@ import { renderNotificationsSettings } from '@/services/notifications-settings';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { isClerkAuthEnabled, signOut } from '@/services/clerk';
 import { requestOwnAccountDeletion } from '@/services/account-deletion';
+import { downloadOwnAccountExport } from '@/services/account-export';
 import { track, trackAgentConnect, trackApiAction } from '@/services/analytics';
 import {
   getEntitlementState,
@@ -293,6 +298,7 @@ export class UnifiedSettings {
   private deletionDialog: HTMLElement | null = null;
   private deletionFocusTrap: FocusTrap | null = null;
   private deletionBusy = false;
+  private accountDataBusy = false;
   private deletionError = '';
   private deletionPhraseHandler: (() => void) | null = null;
 
@@ -401,6 +407,11 @@ export class UnifiedSettings {
             () => this.focusSwitchToYearlyButton(),
           ))
           .catch(() => showToast(switchCopy(t).unavailableBody));
+        return;
+      }
+
+      if (target.closest('[data-download-account-data]')) {
+        void this.downloadAccountData();
         return;
       }
 
@@ -1543,6 +1554,7 @@ export class UnifiedSettings {
         <ul class="us-list us-signout" role="list">
           <li><button type="button" class="us-row" data-settings-signout><span class="us-row-text"><span class="us-row-title">${escapeHtml(t('settings.signOut'))}</span></span></button></li>
         </ul>
+        ${this.renderAccountDataSection()}
         ${this.renderAccountDeletionSection()}
       `, 'account page; billing and seat sections escape their values'));
       return { enter: () => this.loadAccountSeats(), dispose: () => {} };
@@ -1938,6 +1950,43 @@ export class UnifiedSettings {
         <button class="upgrade-pro-cta">${escapeHtml(t('premium.upgradeToPro'))}</button>
       </div>
     `;
+  }
+
+  private renderAccountDataSection(): string {
+    return `
+      <section class="account-data-zone" data-account-data>
+        <h3 class="account-data-title">${escapeHtml(t('settings.account.dataExport.heading'))}</h3>
+        <p class="account-data-desc">${escapeHtml(t('settings.account.dataExport.desc'))}</p>
+        <button type="button" class="account-data-btn" data-download-account-data${this.accountDataBusy ? ' disabled' : ''}>${escapeHtml(this.accountDataButtonLabel())}</button>
+      </section>
+    `;
+  }
+
+  private accountDataButtonLabel(): string {
+    return t(this.accountDataBusy ? 'settings.account.dataExport.preparing' : 'settings.account.dataExport.button');
+  }
+
+  /** Settings can be closed and reopened mid-download, so update whichever button is mounted now. */
+  private syncAccountDataButton(): void {
+    const button = this.overlay.querySelector<HTMLButtonElement>('[data-download-account-data]');
+    if (!button) return;
+    button.disabled = this.accountDataBusy;
+    button.textContent = this.accountDataButtonLabel();
+  }
+
+  private async downloadAccountData(): Promise<void> {
+    if (this.accountDataBusy) return;
+    this.accountDataBusy = true;
+    this.syncAccountDataButton();
+    try {
+      await downloadOwnAccountExport();
+    } catch (err) {
+      console.warn('[settings] account data export failed', err);
+      showToast(t('settings.account.dataExport.failed'));
+    } finally {
+      this.accountDataBusy = false;
+      this.syncAccountDataButton();
+    }
   }
 
   private renderAccountDeletionSection(): string {
