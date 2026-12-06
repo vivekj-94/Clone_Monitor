@@ -82,10 +82,19 @@ Human about page: https://www.worldmonitor.app/docs/about
 - npm CLI: https://www.npmjs.com/package/worldmonitor
 - X / Twitter (product): https://x.com/worldmonitorai
 - X / Twitter (founder): https://x.com/eliehabib
-- YouTube: https://www.youtube.com/channel/UCqMywHwOgtoP2y0kNPesyNQ
+- YouTube: https://www.youtube.com/@WorldMonitorai
 - WIRED feature: https://www.wired.com/story/world-monitor-elie-habib/
 - The Atlantic feature: https://www.theatlantic.com/technology/2026/03/world-monitor-situation-meme/686389/
 - El País feature: https://elpais.com/tecnologia/2026-03-16/el-riesgo-de-seguir-en-directo-el-conflicto-de-oriente-proximo-en-plataformas-hechas-con-ia-hacen-que-parezca-casi-como-un-videojuego.html
+- Trustpilot (claimed company profile): https://www.trustpilot.com/review/worldmonitor.app
+- G2 (claimed product profile): https://www.g2.com/products/world-monitor/reviews
+- Capterra (vendor listing): https://www.capterra.com/p/10304558/World-Monitor/
+- GetApp (vendor listing): https://www.getapp.com/all-software/a/world-monitor/
+- Software Advice (vendor listing): https://www.softwareadvice.com/product/811884-World-Monitor/
+- AlternativeTo: https://alternativeto.net/software/worldmonitor/about/
+- Product Hunt: https://www.producthunt.com/products/world-monitor
+- SourceForge (vendor listing): https://sourceforge.net/software/product/World-Monitor/
+- Slashdot (vendor listing): https://slashdot.org/software/p/World-Monitor/
 
 ## For agents and developers
 

@@ -94,6 +94,7 @@ import {
   MAX_FUTURE_SKEW_MS,
   MAX_LIVE_SNAPSHOT_AGE_MS,
   chokepointOfficialMetrics,
+  loadCountryRisk,
 } from '../scripts/crawlable-live-tools.mjs';
 import {
   CHOKEPOINT_CONTENT,
@@ -126,7 +127,8 @@ import { buildMicrostateCoverageStoryContent } from '../scripts/microstate-cover
 import { buildSourceCatalog, sourceProviderDisplayName } from '../scripts/crawlable-sources-page.mjs';
 import { resolveSourceOrigin, sourceOriginLabel } from '../scripts/source-origin.mjs';
 import { USE_CASES_CONTENT_VERSION } from '../scripts/build-use-cases.mjs';
-import { COVERAGE_CONTENT_VERSION } from '../scripts/build-coverage-catalog.mjs';
+import { COVERAGE_CONTENT_VERSION, COVERAGE_PAGE_PATH, TOOL_ACCESS_LABEL } from '../scripts/build-coverage-catalog.mjs';
+import { TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
 import { LIVE_TOPIC_PAGES_CONTENT_VERSION } from '../scripts/build-live-topic-pages.mjs';
 import { LIVE_TOPIC_PAGES } from '../scripts/live-pages/index.mjs';
 import { LIVE_PAGE_LINKS_PATH } from '../scripts/live-pages/related-links.mjs';
@@ -1372,7 +1374,7 @@ function assertMilitaryFlightsAnswer(outDir, snapshot) {
   assert.equal(dashboard.pathname, '/dashboard');
   assert.deepEqual(dashboard.searchParams.get('layers').split(','), ['military']);
   assert.match(where, /href="\/tools\/airspace-disruption-checker\/"/);
-  assert.match(where, /<code>get_global_air_activity<\/code>/);
+  assert.match(where, /<code>get_global_air_activity<\/code> \(Pro or API plan\)/);
   // adsb.lol data is ODbL: every rendering credits it with the licence and link.
   assert.match(page, /<a href="https:\/\/adsb\.lol\/">adsb\.lol<\/a>, made available under the <a href="https:\/\/opendatacommons\.org\/licenses\/odbl\/1-0\/">Open Database License \(ODbL\) 1\.0<\/a>/);
   assert.match(page, /href="\/tools\/"/, 'the page links back to the tools hub');
@@ -2291,6 +2293,71 @@ describe('crawlable corpus generator', () => {
     }
   });
 
+  it('rewrites the CII lede with the live reading the card shows (#11893)', async () => {
+    const data = await corpusDataForRendering();
+    const japan = data.countries.find((country) => country.code === 'JP');
+    assert.ok(japan, 'Japan must be in the country corpus');
+    const now = Date.parse(`${data.livePulse.capturedAt}T00:00:00Z`) + 86_400_000;
+    const livePulse = structuredClone(data.livePulse);
+    Object.assign(livePulse.countries.JP, { partial: false, score: '7', band: 'Low', trend: 'Rising +1' });
+    const ranking = buildCiiRankingEntries(data.countries, livePulse, { now });
+    const html = renderCountryPage({
+      country: japan,
+      baseUrl: 'https://www.worldmonitor.app',
+      capturedAt: data.resilience.capturedAt,
+      lastmod: data.lastmod.countries,
+      methodologyFormula: data.resilience.methodologyFormula || 'unknown',
+      rankedCount: data.countries.filter((country) => country.rank != null).length,
+      snapshotNote: data.resilience.snapshotNote,
+      snapshotPath: data.sources.resilienceSnapshot,
+      bbox: data.countryBboxByCode.get('JP') || null,
+      livePulse,
+      ciiEntry: ranking.byCode.get('JP'),
+      now,
+    });
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/japan/' });
+    const { document } = window;
+    document.body.innerHTML = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1];
+    const lede = () => document.querySelector('.lede').textContent.replace(/\s+/g, ' ');
+    assert.match(lede(), /^Japan's Country Instability Index is 7\/100 · Low, up 1 point over approximately 24 hours, as of /);
+
+    const computedAt = now + 3_600_000;
+    const previousSessionStorage = globalThis.sessionStorage;
+    const stored = new Map();
+    globalThis.sessionStorage = {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, value),
+      removeItem: (key) => stored.delete(key),
+    };
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    Date.now = () => computedAt + 60_000;
+    globalThis.fetch = async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).includes('get-country-risk')
+        ? {
+          advisoryLevel: 'normal',
+          sanctionsCount: 23,
+          fetchedAt: computedAt,
+          cii: { combinedScore: 23, dynamicScore: -2, trend: 'TREND_DIRECTION_FALLING', computedAt, methodologyVersion: 'v14' },
+        }
+        : { exp: Date.now() + 3_600_000 }),
+    });
+    try {
+      await loadCountryRisk(document.querySelector('[data-live-country-risk]'));
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+      if (previousSessionStorage === undefined) delete globalThis.sessionStorage;
+      else globalThis.sessionStorage = previousSessionStorage;
+    }
+
+    assert.equal(document.querySelector('[data-live-score]').textContent, '23');
+    assert.match(lede(), /^Japan's Country Instability Index is 23\/100 · Low, down 2 points over approximately 24 hours, as of \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M UTC\.$/);
+    assert.equal(document.querySelector('.lede time').getAttribute('datetime'), new Date(computedAt).toISOString());
+  });
+
   it('derives CII movement copy from live-pulse snapshot age', async () => {
     const data = await corpusDataForRendering();
     const capturedAtMs = Date.parse(`${data.livePulse.capturedAt}T00:00:00Z`);
@@ -2584,6 +2651,27 @@ describe('crawlable corpus generator', () => {
   // who stands behind the number. The byline lives in the shared page shell, not
   // in each body, so a `footerBody` override cannot drop it — assert it on the
   // families that do override, plus the whole corpus.
+  // A free reader must not follow a page to a Pro-only tool unwarned (#11892).
+  it('labels every MCP tool a page names with its registry access tier', async () => {
+    const { outDir } = await defaultCorpusBuild();
+    const coveragePage = `${COVERAGE_PAGE_PATH.replace(/^\/|\/$/g, '')}/index.html`;
+    const pages = readdirSync(outDir, { recursive: true })
+      .map(String)
+      .filter((path) => path.endsWith('.html') && path !== coveragePage);
+    const unlabeled = [];
+    for (const page of pages) {
+      const html = read(outDir, page);
+      for (const tool of TOOL_REGISTRY) {
+        const label = TOOL_ACCESS_LABEL[toolAccess(tool)];
+        for (const match of html.matchAll(new RegExp(`<code>${tool.name}</code>(.{0,${label.length + 3}})`, 'g'))) {
+          if (!match[1].startsWith(` (${label})`)) unlabeled.push(`${page}: ${tool.name}`);
+        }
+      }
+    }
+    assert.deepEqual(unlabeled, []);
+    assert.match(read(outDir, 'tools/live-military-flights/index.html'), /get_global_air_activity MCP tool \(Pro or API plan\)/);
+  });
+
   it('renders a maintainer byline on every generated page (#7980)', async () => {
     const { outDir } = await defaultCorpusBuild();
     const pages = readdirSync(outDir, { recursive: true })
@@ -2672,7 +2760,7 @@ describe('crawlable corpus generator', () => {
       assert.equal(manifest.sections.accuracy.count, 1);
       assert.equal(manifest.sections.situation.count, 1);
       assert.equal(manifest.sections.situation.index, '/monitor-the-situation/');
-  assert.equal(manifest.sections.comparisons.count, 14);
+  assert.equal(manifest.sections.comparisons.count, 22);
       assert.equal(manifest.sections.sources.count, manifest.sections.sources.routes.length + 1);
       assert.ok(manifest.sections.sources.routes.length > 1);
       assert.equal(manifest.generatorContentVersion, '2026-09-01');
@@ -4510,6 +4598,13 @@ describe('crawlable corpus generator', () => {
       const chokepointCatalog = chokepointsLd.find((entry) => entry['@type'] === 'DataCatalog');
       assert.ok(chokepointDataset && chokepointItemList && chokepointFaq && chokepointCatalog);
       assertDefaultSpeakable(chokepointCollection, 'chokepoints hub CollectionPage');
+      assert.doesNotMatch(chokepointsDocument.title, /\blive\b/i, 'built chokepoint hub title must not claim live status');
+      assert.ok(chokepointsDocument.title.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub title must state its capture date');
+      const chokepointLede = chokepointsDocument.querySelector('.lede')?.textContent ?? '';
+      assert.doesNotMatch(chokepointLede, /\blive\b/i, 'built chokepoint hub lede must not claim live status');
+      assert.ok(chokepointLede.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub lede must state its capture date');
+      assert.doesNotMatch(chokepointCollection.description, /\blive\b/i, 'built chokepoint hub CollectionPage description must not claim live status');
+      assert.ok(chokepointCollection.description.includes(corpusData.livePulse.capturedAt), 'built chokepoint hub CollectionPage description must state its capture date');
       assert.deepEqual(chokepointCollection.mainEntity, {
         '@id': 'https://www.worldmonitor.app/chokepoints/#status-dataset',
       });
@@ -4527,6 +4622,15 @@ describe('crawlable corpus generator', () => {
         url: 'https://www.worldmonitor.app/',
       });
       assert.ok(chokepointDataset.license);
+      assert.doesNotMatch(
+        chokepointDataset.description,
+        /\blive\b/i,
+        'frozen weekly chokepoint snapshot dataset must not describe itself as live',
+      );
+      assert.ok(
+        chokepointDataset.description.includes(corpusData.livePulse.capturedAt),
+        'frozen weekly chokepoint snapshot dataset description must state its capture date',
+      );
       assert.equal(chokepointDataset.datePublished, corpusData.livePulse.capturedAt);
       const latestChokepointUpdate = Object.values(corpusData.livePulse.chokepoints)
         .map((pulse) => pulse.asOf)
@@ -5596,6 +5700,8 @@ describe('crawlable corpus generator', () => {
       assert.match(redSea, /<time data-live-updated datetime="20\d{2}-\d{2}-\d{2}T/);
       assert.match(redSea, /Maintained month snapshot/);
       assert.match(redSea, /data-crisis-period>20\d{2}-\d{2}-\d{2}/);
+      assert.match(redSea, /Ask WM Analyst about live Red Sea exposure/);
+      assert.match(redSea, /href="\/docs\/panels\/chat-analyst"/);
       const redSeaLd = jsonLdObjects(redSea);
       const redSeaPage = redSeaLd.find((entry) => entry['@type'] === 'WebPage');
       assertDefaultSpeakable(redSeaPage, 'red-sea crisis WebPage');
@@ -5751,8 +5857,10 @@ describe('crawlable corpus generator', () => {
           ld.some((entry) => entry['@type'] === 'FAQPage'),
           page.slug + ' must emit FAQPage JSON-LD (#7610)',
         );
-        const categorySlugs = ['liveuamap-alternatives', 'best-geopolitical-risk-dashboards',
-          'mcp-servers-for-geopolitical-data', 'chokepoint-monitoring-tools', 'free-geopolitical-risk-dashboards'];
+        const categorySlugs = ['liveuamap-alternatives', 'acled-alternatives', 'crisis24-alternatives',
+          'dataminr-alternatives', 'factal-alternatives', 'gdelt-alternatives', 'recorded-future-alternatives',
+          'best-geopolitical-risk-dashboards', 'mcp-servers-for-geopolitical-data', 'chokepoint-monitoring-tools',
+          'free-geopolitical-risk-dashboards'];
         if (categorySlugs.includes(page.slug)) {
           const itemList = ld.find((entry) => entry['@type'] === 'ItemList');
           assert.ok(itemList, page.slug + ' must emit ItemList JSON-LD (#7749)');
@@ -5814,9 +5922,17 @@ describe('crawlable corpus generator', () => {
           '/compare/chokepoint-monitoring-tools/',
           '/compare/free-geopolitical-risk-dashboards/',
           '/compare/travel-risk-intelligence-vs-assistance/',
+          '/compare/acled-alternatives/',
+          '/compare/crisis24-alternatives/',
+          '/compare/dataminr-alternatives/',
+          '/compare/factal-alternatives/',
+          '/compare/gdelt-alternatives/',
+          '/compare/recorded-future-alternatives/',
+          '/compare/worldmonitor-vs-crisis24/',
+          '/compare/worldmonitor-vs-factal/',
         ],
       );
-      assert.equal(manifest.sections.comparisons.count, 14);
+      assert.equal(manifest.sections.comparisons.count, 22);
 
       // Hub master matrix: independent literal expectations, not derived from
       // the exported rows the renderer itself consumes (#7610).
@@ -6321,7 +6437,7 @@ describe('crawlable corpus generator', () => {
       const compareTitle = compareWindow.document.querySelector('title')?.textContent ?? '';
       assert.equal(compareWindow.document.querySelector('meta[property="og:title"]')?.getAttribute('content'), compareTitle);
       assert.equal(compareWindow.document.querySelector('meta[name="twitter:title"]')?.getAttribute('content'), compareTitle);
-      assert.equal(compareTitle, 'Chokepoint Monitoring Tools: Hormuz, Suez | World Monitor');
+      assert.equal(compareTitle, 'Chokepoint Monitoring Tools (2026) | World Monitor');
       const compareDescription = compareWindow.document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '';
       assert.ok(compareDescription.startsWith('Compare chokepoint monitoring tools for Hormuz, Suez, and Malacca'), compareDescription);
     } finally {
@@ -9047,6 +9163,13 @@ describe('crisis tracker editorial (#8605)', () => {
         return entry;
       }), crises),
       /names an unknown dashboard surface: Conflict Zones/,
+    );
+    assert.throws(
+      () => normalizeCrisisEditorial(withEntry('red-sea-security', (entry) => {
+        entry.analystBriefing.question = 'Not a question';
+        return entry;
+      }), crises),
+      /analystBriefing question must end with a question mark/,
     );
   });
 

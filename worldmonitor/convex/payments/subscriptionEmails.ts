@@ -14,7 +14,10 @@ import { buildCancellationConfirmEmail } from "./cancellationEmailCopy";
 import { findEmailSuppression, isSuppressionReasonBlocked } from "../emailSuppressions";
 import { signDunningPortalToken } from "../lib/identitySigning";
 import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubscribe";
+import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
+import { extractDomain, isCorporateDomain } from "../lib/emailDomain";
+import { isReservedEmailDomain } from "../../shared/free-email-domains";
 import {
   accessEndAt,
   billingDeletionForEvent,
@@ -69,6 +72,45 @@ const PRO_PLANS = new Set([
  * notifications pass `replyTo: null` so replies don't self-loop back to
  * ADMIN_EMAIL. Returns false when the recipient is suppressed.
  */
+async function sendEmailWithDetails(
+  ctx: Pick<ActionCtx, "runQuery">,
+  apiKey: string,
+  to: string,
+  subject: string,
+  html: string,
+  options: {
+    replyTo: string | null;
+    purpose?: EmailPurpose;
+    from?: string;
+    cc?: readonly string[];
+    headers?: Record<string, string>;
+    idempotencyKey?: string;
+  },
+): Promise<{ sent: boolean; cc: string[] }> {
+  try {
+    const result = await sendResendEmail(ctx, {
+      apiKey,
+      from: options.from ?? FROM,
+      to,
+      ...(options.cc && options.cc.length > 0 ? { cc: options.cc } : {}),
+      subject,
+      html,
+      replyTo: options.replyTo,
+      purpose: options.purpose ?? "transactional",
+      headers: options.headers,
+      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
+    });
+    if (!result.sent) return { sent: false, cc: [] };
+    return { sent: true, cc: result.cc ?? [] };
+  } catch (err) {
+    const msg = err instanceof ResendSendError
+      ? `[subscriptionEmails] Resend ${err.status}: ${err.body}`
+      : `[subscriptionEmails] Resend request failed: ${err instanceof Error ? err.message : String(err)}`;
+    console.error(msg);
+    throw new Error(msg);
+  }
+}
+
 async function sendEmail(
   ctx: Pick<ActionCtx, "runQuery">,
   apiKey: string,
@@ -79,30 +121,13 @@ async function sendEmail(
     replyTo: string | null;
     purpose?: EmailPurpose;
     from?: string;
+    cc?: readonly string[];
     headers?: Record<string, string>;
     idempotencyKey?: string;
   },
 ): Promise<boolean> {
-  try {
-    const result = await sendResendEmail(ctx, {
-      apiKey,
-      from: options.from ?? FROM,
-      to,
-      subject,
-      html,
-      replyTo: options.replyTo,
-      purpose: options.purpose ?? "transactional",
-      headers: options.headers,
-      ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
-    });
-    return result.sent;
-  } catch (err) {
-    const msg = err instanceof ResendSendError
-      ? `[subscriptionEmails] Resend ${err.status}: ${err.body}`
-      : `[subscriptionEmails] Resend request failed: ${err instanceof Error ? err.message : String(err)}`;
-    console.error(msg);
-    throw new Error(msg);
-  }
+  const { sent } = await sendEmailWithDetails(ctx, apiKey, to, subject, html, options);
+  return sent;
 }
 
 function featureCardsHtml(planKey: string): string {
@@ -327,8 +352,9 @@ function userWelcomeHtml(planName: string, planKey: string, signInEmail?: string
 
   <div style="border-top: 1px solid #1a1a1a; padding: 24px 32px; text-align: center;">
     <div style="margin-bottom: 16px;">
-      <a href="https://x.com/worldmonitorai" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">X / Twitter</a>
-      <a href="https://github.com/koala73/worldmonitor" style="color: #666; text-decoration: none; font-size: 12px; margin: 0 12px;">GitHub</a>
+      <a href="https://x.com/worldmonitorai" style="color: #8a8a8a; text-decoration: none; font-size: 12px; margin: 0 12px;">X / Twitter</a>
+      <a href="https://www.youtube.com/@WorldMonitorai" style="color: #8a8a8a; text-decoration: none; font-size: 12px; margin: 0 12px;">YouTube</a>
+      <a href="https://github.com/koala73/worldmonitor" style="color: #8a8a8a; text-decoration: none; font-size: 12px; margin: 0 12px;">GitHub</a>
     </div>
     <p style="font-size: 11px; color: #444; margin: 0; line-height: 1.6;">
       World Monitor \u2014 Real-time intelligence for a connected world.<br />
@@ -644,8 +670,16 @@ const sendSubscriptionEmailsArgs = {
   // email in `userEmail`. Adds the sign-in line to the welcome, a pointer
   // email to the checkout inbox, and the Billing Email row for admin.
   checkoutEmail: v.optional(v.string()),
+  // Corporate domains on which `userId` already held an active paid-through
+  // subscription before this activation (snapshotted in the activation
+  // mutation so back-to-back checkouts never hide the first expansion alert).
+  // Optional so jobs queued before this field existed still validate.
+  priorCorporateDomains: v.optional(v.array(v.string())),
   // Optional so jobs queued before this field existed still validate.
   conversion: v.optional(conversionContextValidator),
+  // Set when this activation brings back a customer whose earlier paid access
+  // had ended: when that access ended. Marks the admin alert as a return.
+  returningAfter: v.optional(v.number()),
 };
 
 /** The admin "New Subscription" alert: what was bought, by whom, and from where. */
@@ -659,13 +693,15 @@ export function adminNewSubscriptionHtml(args: ObjectType<typeof sendSubscriptio
     discountId: args.discountId,
     charge: args.charge,
   });
+  const returning = typeof args.returningAfter === "number";
   return `<div style="font-family: monospace; padding: 20px; background: #0a0a0a; color: #e0e0e0;">
-        <p style="color: #4ade80; font-size: 16px; font-weight: bold;">New Subscription</p>
+        <p style="color: #4ade80; font-size: 16px; font-weight: bold;">${returning ? "Returning Subscriber" : "New Subscription"}</p>
         <table style="font-size: 14px; line-height: 1.8;">
           <tr><td style="color: #888; padding-right: 16px;">Plan:</td><td style="color: #fff;">${planName}</td></tr>
           <tr><td style="color: #888; padding-right: 16px;">Email:</td><td style="color: #fff;">${escapeHtml(args.userEmail)}</td></tr>
           ${args.checkoutEmail ? `<tr><td style="color: #888; padding-right: 16px;">Billing Email:</td><td style="color: #fff;">${escapeHtml(args.checkoutEmail)}</td></tr>` : ""}
           ${priceRows}
+          ${returning ? adminRow("Previous Access Ended", utcDay(args.returningAfter as number)) : ""}
           ${args.conversion ? conversionRowsHtml(args.conversion) : ""}
           <tr><td style="color: #888; padding-right: 16px;">User ID:</td><td style="color: #fff; font-size: 12px;">${escapeHtml(args.userId)}</td></tr>
         </table>
@@ -722,8 +758,281 @@ export const sendSubscriptionEmails = internalAction({
     // is rarely the question being asked when this email lands.
     if (!await canSend()) return;
     await sendAdminNewSubscriptionAlert(ctx, apiKey, args, { final: false });
+
+    // 3. Admin corporate-domain expansion alert — fires when a 2nd+ distinct
+    // paid user subscribes from the same non-free corporate domain so sales/ops
+    // can offer team consolidation (API Business / Enterprise seats).
+    if (!await canSend()) return;
+    await sendAdminCorporateExpansionAlerts(ctx, apiKey, args);
   },
 });
+
+const CORPORATE_PEER_PAGE_SIZE = 100;
+const CORPORATE_PEER_MAX_PAGES = 50;
+const CORPORATE_PEER_HTML_CAP = 20;
+
+export type CorporateDomainPeer = {
+  userId: string;
+  email: string;
+  planKey: string;
+};
+
+/**
+ * Extract unique corporate domains eligible for multi-seat expansion alerts
+ * from a new subscriber's login and billing emails. Excludes free/consumer
+ * providers, disposable domains (via `isCorporateDomain`), RFC 2606 reserved
+ * domains, and `worldmonitor.app`.
+ */
+export function extractCorporateDomainsForExpansion(
+  userEmail: string,
+  checkoutEmail?: string,
+): string[] {
+  const seen = new Set<string>();
+  const domains: string[] = [];
+  for (const raw of [userEmail, checkoutEmail]) {
+    if (!raw || !isCorporateDomain(raw)) continue;
+    const domain = extractDomain(raw);
+    if (!domain) continue;
+    if (isReservedEmailDomain(domain)) continue;
+    if (domain === OWN_DOMAIN || domain.endsWith(`.${OWN_DOMAIN}`)) continue;
+    if (seen.has(domain)) continue;
+    seen.add(domain);
+    domains.push(domain);
+  }
+  return domains;
+}
+
+/**
+ * Bounded paginated scan of active, paid-through subscriptions for other
+ * distinct users sharing `domain` (on either their billing or login email).
+ */
+export const scanCorporateDomainPeerPage = internalQuery({
+  args: {
+    domain: v.string(),
+    excludeUserId: v.string(),
+    newSubscriptionId: v.optional(v.string()),
+    skipPriorCheck: v.optional(v.boolean()),
+    asOf: v.number(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
+  handler: async (ctx, args) => {
+    // Fallback for in-flight jobs queued before `priorCorporateDomains` was
+    // snapshotted in the activation mutation: check on page 0 whether the buyer
+    // already held another active paid-through subscription on this domain.
+    if (!args.cursor && !args.skipPriorCheck) {
+      const ownSubs = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", args.excludeUserId))
+        .collect();
+      const ownUser = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.excludeUserId))
+        .first();
+      const ownLoginEmail = (ownUser?.normalizedEmail ?? ownUser?.email)?.trim() || "";
+      const ownLoginMatches = ownLoginEmail !== "" && extractDomain(ownLoginEmail) === args.domain;
+      let priorMatchingCount = 0;
+      for (const sub of ownSubs) {
+        if (sub.status !== "active" || sub.currentPeriodEnd <= args.asOf) continue;
+        if (args.newSubscriptionId && sub.dodoSubscriptionId === args.newSubscriptionId) continue;
+        if (ownLoginMatches) {
+          priorMatchingCount++;
+          continue;
+        }
+        const ownBilling = await resolveBillingRecipient(ctx, sub);
+        if (ownBilling && extractDomain(ownBilling) === args.domain) {
+          priorMatchingCount++;
+        }
+      }
+      const alreadyCounted = args.newSubscriptionId
+        ? priorMatchingCount >= 1
+        : priorMatchingCount >= 2;
+      if (alreadyCounted) {
+        return {
+          alreadyCounted: true,
+          peers: [] as CorporateDomainPeer[],
+          continueCursor: "",
+          isDone: true,
+        };
+      }
+    }
+
+    const page = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_status_currentPeriodEnd", (q) =>
+        q.eq("status", "active").gt("currentPeriodEnd", args.asOf),
+      )
+      .paginate({ numItems: CORPORATE_PEER_PAGE_SIZE, cursor: args.cursor ?? null });
+
+    const peers: CorporateDomainPeer[] = [];
+    const matchedUsers = new Set<string>();
+    const loginEmailCache = new Map<string, string | null>();
+
+    for (const sub of page.page) {
+      if (sub.userId === args.excludeUserId) continue;
+      if (sub.userId.startsWith("deleted:")) continue;
+      if (matchedUsers.has(sub.userId)) continue;
+
+      const billingEmail = await resolveBillingRecipient(ctx, sub);
+      if (billingEmail && extractDomain(billingEmail) === args.domain) {
+        matchedUsers.add(sub.userId);
+        peers.push({ userId: sub.userId, email: billingEmail, planKey: sub.planKey });
+        continue;
+      }
+
+      let loginEmail = loginEmailCache.get(sub.userId);
+      if (loginEmail === undefined) {
+        const userRow = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .first();
+        loginEmail = (userRow?.normalizedEmail ?? userRow?.email)?.trim() || null;
+        loginEmailCache.set(sub.userId, loginEmail);
+      }
+      if (loginEmail && extractDomain(loginEmail) === args.domain) {
+        matchedUsers.add(sub.userId);
+        peers.push({ userId: sub.userId, email: loginEmail, planKey: sub.planKey });
+      }
+    }
+
+    return {
+      alreadyCounted: false,
+      peers,
+      continueCursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+export function adminCorporateExpansionHtml(args: {
+  domain: string;
+  totalPaidUsers: number;
+  truncated?: boolean;
+  newSubscriber: {
+    userId: string;
+    email: string;
+    checkoutEmail?: string;
+    planKey: string;
+  };
+  existingPeers: CorporateDomainPeer[];
+}): string {
+  const planName = PLAN_DISPLAY[args.newSubscriber.planKey] ?? args.newSubscriber.planKey;
+  const countLabel = `${args.totalPaidUsers}${args.truncated ? "+" : ""}`;
+  const visiblePeers = args.existingPeers.slice(0, CORPORATE_PEER_HTML_CAP);
+  const hiddenCount = args.existingPeers.length - visiblePeers.length;
+  const peerRows = visiblePeers
+    .map((peer) => {
+      const peerPlan = PLAN_DISPLAY[peer.planKey] ?? peer.planKey;
+      return `<tr>
+        <td style="color: #fff; padding-right: 16px;">${escapeHtml(peer.email)}</td>
+        <td style="color: #ccc; padding-right: 16px;">${escapeHtml(peerPlan)}</td>
+        <td style="color: #888; font-size: 12px;">${escapeHtml(peer.userId)}</td>
+      </tr>`;
+    })
+    .join("");
+  const moreRow = hiddenCount > 0
+    ? `<tr><td colspan="3" style="color: #888; padding-top: 6px;">…and ${hiddenCount} more active paid user${hiddenCount === 1 ? "" : "s"}</td></tr>`
+    : "";
+
+  return `<div style="font-family: monospace; padding: 20px; background: #0a0a0a; color: #e0e0e0;">
+        <p style="color: #fbbf24; font-size: 16px; font-weight: bold;">Corporate Domain Expansion Signal</p>
+        <p style="color: #ccc; font-size: 13px; margin: 0 0 14px;">${escapeHtml(countLabel)} distinct active paid users now share <strong>@${escapeHtml(args.domain)}</strong> — candidate for team / Enterprise seat consolidation.</p>
+        <table style="font-size: 14px; line-height: 1.8; margin-bottom: 16px;">
+          <tr><td style="color: #888; padding-right: 16px;">Domain:</td><td style="color: #fff;">${escapeHtml(args.domain)}</td></tr>
+          <tr><td style="color: #888; padding-right: 16px;">Active Paid Users:</td><td style="color: #fbbf24; font-weight: bold;">${escapeHtml(countLabel)}</td></tr>
+          <tr><td style="color: #888; padding-right: 16px;">New Subscriber:</td><td style="color: #fff;">${escapeHtml(args.newSubscriber.email)} (${escapeHtml(planName)})</td></tr>
+          ${args.newSubscriber.checkoutEmail ? `<tr><td style="color: #888; padding-right: 16px;">Billing Email:</td><td style="color: #fff;">${escapeHtml(args.newSubscriber.checkoutEmail)}</td></tr>` : ""}
+          <tr><td style="color: #888; padding-right: 16px;">New User ID:</td><td style="color: #fff; font-size: 12px;">${escapeHtml(args.newSubscriber.userId)}</td></tr>
+        </table>
+        <p style="color: #888; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px;">Existing Active Paid Users on @${escapeHtml(args.domain)}</p>
+        <table style="font-size: 13px; line-height: 1.7;">
+          ${peerRows}
+          ${moreRow}
+        </table>
+      </div>`;
+}
+
+async function sendAdminCorporateExpansionAlerts(
+  ctx: ActionCtx,
+  apiKey: string,
+  args: ObjectType<typeof sendSubscriptionEmailsArgs>,
+): Promise<void> {
+  const domains = extractCorporateDomainsForExpansion(args.userEmail, args.checkoutEmail);
+  if (domains.length === 0) return;
+
+  const hasPriorSnapshot = args.priorCorporateDomains !== undefined;
+  const priorSet = new Set(args.priorCorporateDomains ?? []);
+  const now = Date.now();
+  const asOf = typeof args.eventAt === "number" ? Math.min(now, args.eventAt) : now;
+
+  for (const domain of domains) {
+    if (priorSet.has(domain)) continue;
+    try {
+      const peersByUserId = new Map<string, CorporateDomainPeer>();
+      let cursor: string | null = null;
+      let isDone = false;
+      for (let pageIndex = 0; pageIndex < CORPORATE_PEER_MAX_PAGES; pageIndex++) {
+        const page: {
+          alreadyCounted: boolean;
+          peers: CorporateDomainPeer[];
+          continueCursor: string;
+          isDone: boolean;
+        } = await ctx.runQuery(internal.payments.subscriptionEmails.scanCorporateDomainPeerPage, {
+          domain,
+          excludeUserId: args.userId,
+          newSubscriptionId: args.subscriptionId,
+          skipPriorCheck: hasPriorSnapshot,
+          asOf,
+          cursor,
+        });
+        if (page.alreadyCounted) {
+          peersByUserId.clear();
+          isDone = true;
+          break;
+        }
+        for (const peer of page.peers) {
+          if (!peersByUserId.has(peer.userId)) peersByUserId.set(peer.userId, peer);
+        }
+        isDone = page.isDone;
+        if (isDone) break;
+        cursor = page.continueCursor;
+      }
+
+      if (peersByUserId.size === 0) continue;
+
+      const totalPaidUsers = peersByUserId.size + 1;
+      const truncated = !isDone;
+      const safeDomain = domain.replace(/[\r\n\0]/g, "");
+      const countLabel = `${totalPaidUsers}${truncated ? "+" : ""}`;
+      await sendEmail(
+        ctx,
+        apiKey,
+        ADMIN_EMAIL,
+        `[WM] Corporate Expansion: ${countLabel} paid users at ${safeDomain}`,
+        adminCorporateExpansionHtml({
+          domain: safeDomain,
+          totalPaidUsers,
+          truncated,
+          newSubscriber: {
+            userId: args.userId,
+            email: args.userEmail,
+            checkoutEmail: args.checkoutEmail,
+            planKey: args.planKey,
+          },
+          existingPeers: [...peersByUserId.values()],
+        }),
+        { replyTo: null },
+      );
+      console.log(
+        `[subscriptionEmails] Corporate expansion alert sent for ${safeDomain} (${countLabel} paid users)`,
+      );
+    } catch (err) {
+      // sentry-coverage-ok best-effort admin expansion signal in Convex action (no silent-capture helper; must not abort sibling domain checks)
+      console.error(
+        `[subscriptionEmails] Corporate expansion alert failed for ${domain} (continuing): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}
 
 /**
  * Send the admin new-subscription alert with the recorded charge. When the
@@ -752,7 +1061,7 @@ async function sendAdminNewSubscriptionAlert(
       ctx,
       apiKey,
       ADMIN_EMAIL,
-      `[WM] New User Subscribed to ${planName}`,
+      `[WM] New User Subscribed to ${planName}${typeof args.returningAfter === "number" ? " — returning customer" : ""}`,
       adminNewSubscriptionHtml({ ...args, charge: charge ?? undefined }),
       { replyTo: null },
     );
@@ -763,6 +1072,25 @@ async function sendAdminNewSubscriptionAlert(
     );
   }
 }
+
+/**
+ * The admin alert for a returning customer's paid activation. The customer
+ * gets the welcome-back email instead of the first-purchase welcome, but the
+ * purchase is still a paid conversion admin must see, and the alert keeps the
+ * "[WM] New User Subscribed" subject so subscription counts include it.
+ */
+export const sendReturningSubscriberAdminAlert = internalAction({
+  args: sendSubscriptionEmailsArgs,
+  handler: async (ctx, args) => {
+    if (!await ctx.runQuery(internal.payments.subscriptionEmails.canSendBillingEmail, { userId: args.userId })) return;
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      console.error("[subscriptionEmails] RESEND_API_KEY not set");
+      return;
+    }
+    await sendAdminNewSubscriptionAlert(ctx, apiKey, args, { final: false });
+  },
+});
 
 /** The second and last look for the charge behind a new-subscription alert. */
 export const sendAdminNewSubscriptionAlertRetry = internalAction({
@@ -1027,10 +1355,8 @@ export const sendDisputeAdminAlert = internalAction({
 
 /**
  * Confirm a subscription.active transition that restored a previously
- * non-active subscription. This is deliberately a customer-only transactional
- * email: the new-subscription action above also notifies admin, while a
- * reactivation should acknowledge the returning customer without creating a
- * second "new subscriber" alert.
+ * non-active subscription. This sends customer mail only; the webhook
+ * schedules `sendReturningSubscriberAdminAlert` alongside it for admin.
  */
 export const sendReactivationEmail = internalAction({
   args: {
@@ -1851,10 +2177,11 @@ export const sendDunningEmail = internalAction({
     }
 
     const isWinback = args.step === "winback_day30";
+    const isDunningStep = args.step.startsWith("dunning_");
     const purpose: EmailPurpose = isWinback ? "marketing" : "transactional";
 
     const resolveSend = async (): Promise<
-      | { ok: true; sub: DunningContext; recipientEmail: string; bouncedBillingEmail?: string }
+      | { ok: true; sub: DunningContext; recipientEmail: string; checkVerifiedLoginCc: boolean; bouncedBillingEmail?: string }
       | { ok: false; reason: DunningSkipReason }
     > => {
       const sub = await ctx.runQuery(
@@ -1871,6 +2198,7 @@ export const sendDunningEmail = internalAction({
       if (!eligibility.ok) return eligibility;
 
       let recipientEmail = sub.email;
+      let checkVerifiedLoginCc = false;
       let bouncedBillingEmail: string | undefined;
 
       if (!recipientEmail) {
@@ -1899,6 +2227,14 @@ export const sendDunningEmail = internalAction({
         if (!canFallbackToLogin) return { ok: false, reason: "suppressed" };
         bouncedBillingEmail = recipientEmail;
         recipientEmail = sub.loginEmail!;
+      } else if (isDunningStep) {
+        // Buyers often enter a separate corporate/finance billing inbox at
+        // checkout that does not bounce, or later change their Clerk primary
+        // email before `users.normalizedEmail` refreshes. Always check the
+        // live verified primary email in Clerk for dunning steps so a stale
+        // `users` mirror never suppresses the CC, while failing closed if
+        // Clerk is unavailable or the primary is unverified.
+        checkVerifiedLoginCc = true;
       }
 
       const alreadySent = await ctx.runQuery(
@@ -1906,7 +2242,7 @@ export const sendDunningEmail = internalAction({
         args,
       );
       if (alreadySent) return { ok: false, reason: "already_sent" };
-      return { ok: true, sub, recipientEmail, bouncedBillingEmail };
+      return { ok: true, sub, recipientEmail, checkVerifiedLoginCc, bouncedBillingEmail };
     };
 
     const first = await resolveSend();
@@ -1967,12 +2303,35 @@ export const sendDunningEmail = internalAction({
       fresh.bouncedBillingEmail,
       fresh.sub.isHardDecline,
     );
-    const sent = await sendEmail(ctx, apiKey, fresh.recipientEmail, subject, html, {
+    let ccEmails: string[] = [];
+    if (fresh.checkVerifiedLoginCc) {
+      try {
+        const verifiedLogin = (
+          await lookupVerifiedAccountEmail(fresh.sub.userId, { allowMissingUser: true })
+        )?.trim();
+        if (
+          verifiedLogin &&
+          verifiedLogin.includes("@") &&
+          verifiedLogin.toLowerCase() !== fresh.recipientEmail.toLowerCase()
+        ) {
+          ccEmails = [verifiedLogin];
+        }
+      } catch (err) {
+        // Fail closed on CC: never send a portal link to an unverified address,
+        // and never let a Clerk lookup blip drop primary billing dunning.
+        console.log(
+          `[dunning] verified login lookup unavailable for ${args.dodoSubscriptionId} (${err instanceof Error ? err.message : String(err)}) — sending to billing email only`,
+        );
+      }
+    }
+
+    const sendResult = await sendEmailWithDetails(ctx, apiKey, fresh.recipientEmail, subject, html, {
       replyTo: ADMIN_EMAIL,
       purpose,
+      ...(ccEmails.length > 0 ? { cc: ccEmails } : {}),
       ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
     });
-    if (!sent) {
+    if (!sendResult.sent) {
       // resolveSend already checked suppression; this only fires when a
       // suppression landed in the narrow window after the re-read.
       logDunningSkip({ ...args, reason: "suppressed" });
@@ -1993,7 +2352,9 @@ export const sendDunningEmail = internalAction({
     console.log(
       fresh.bouncedBillingEmail
         ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (login-email fallback after billing bounce)`
-        : `[dunning] sent ${args.step} for ${args.dodoSubscriptionId}`,
+        : sendResult.cc.length > 0
+          ? `[dunning] sent ${args.step} for ${args.dodoSubscriptionId} (cc verified login email on billing/login mismatch)`
+          : `[dunning] sent ${args.step} for ${args.dodoSubscriptionId}`,
     );
     return { sent: true as const };
   },

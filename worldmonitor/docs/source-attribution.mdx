@@ -84,7 +84,7 @@ This generated inventory covers **1401 active source hosts** representing **1366
 | api.cloudflare.com (api.cloudflare.com) | structured — scripts/_kv-storage.mjs, scripts/_r2-storage.mjs, scripts/cloudflare-cache-rule.mjs, scripts/seed-internet-outages.mjs, +1 more |
 | api.coingecko.com (api.coingecko.com) | structured — scripts/ais-relay.cjs |
 | api.data.gov.my (api.data.gov.my) | structured — scripts/_dosm-product-demand.mjs, scripts/seed-fuel-prices.mjs |
-| api.dataforseo.com (api.dataforseo.com) | structured — scripts/seo-aio-collect.mjs |
+| api.dataforseo.com (api.dataforseo.com) | Excluded / candidate — No current fetch observed |
 | api.datos.gob.mx (api.datos.gob.mx) | Excluded / candidate — No current fetch observed |
 | api.e-stat.go.jp (api.e-stat.go.jp) | structured — scripts/seed-world-cpi-estat.mjs |
 | api.eia.gov (api.eia.gov) | structured — scripts/seed-economy.mjs, scripts/seed-eia-petroleum.mjs, scripts/seed-electricity-prices.mjs, scripts/seed-fuel-prices.mjs, +1 more |
@@ -117,6 +117,7 @@ This generated inventory covers **1401 active source hosts** representing **1366
 | api.windy.com (api.windy.com) | structured — api/mcp/registry/webcam-tools.ts, api/mcp/skill-extension/generated.ts, scripts/seed-webcams.mjs, server/worldmonitor/webcam/v1/get-webcam-image.ts |
 | api.wto.org (api.wto.org) | structured — scripts/seed-supply-chain-trade.mjs |
 | apnews.com (apnews.com) | feed — scripts/shared/news-catalog.json |
+| app.openseo.so (app.openseo.so) | structured — scripts/seo-aio-collect.mjs |
 | aps.dz (aps.dz) | feed — scripts/shared/news-catalog.json |
 | aps.sn (aps.sn) | feed — scripts/shared/news-catalog.json |
 | Arab News (arabnews.com) | feed — scripts/shared/news-catalog.json |
@@ -225,7 +226,7 @@ This generated inventory covers **1401 active source hosts** representing **1366
 | civilnet.am (civilnet.am) | feed — scripts/shared/news-catalog.json |
 | Claude link (claude.ai) | structured — api/oauth/_client-metadata.js, src/config/mcp-agent-clients.ts |
 | Claude link (claude.com) | structured — api/oauth-authorization-server.ts |
-| Clerk identity service (api.clerk.com) | structured — api/_desktop-auth.ts, api/user/passkey-offer.ts, server/auth-session.ts |
+| Clerk identity service (api.clerk.com) | structured — api/_desktop-auth.ts, api/user/passkey-offer.ts, scripts/backfill-clerk-users.mjs, server/auth-session.ts |
 | climate.copernicus.eu (climate.copernicus.eu) | structured — scripts/seed-climate-news.mjs |
 | Cloudflare Browser MCP (browser.mcp.cloudflare.com) | structured — src/services/mcp-store.ts |
 | Cloudflare Radar MCP (radar.mcp.cloudflare.com) | structured — src/services/mcp-store.ts |
@@ -1151,7 +1152,7 @@ This generated inventory covers **1401 active source hosts** representing **1366
 | World Monitor hosted API (api.worldmonitor.app) | feed+structured — api/a2a.ts, api/internal/mcp-grant-mint.ts, api/mcp/downstream.ts, api/mcp/skill-extension/generated.ts, +20 more |
 | World Monitor proxy (proxy.worldmonitor.app) | structured — api/widget-agent.ts, scripts/seed-security-advisories.mjs, src/utils/proxy.ts |
 | World Monitor web app (worldmonitor.app) | structured — api/_agent-metadata.ts, api/a2a.ts, api/ask.ts, api/mcp/skill-extension/generated.ts, +53 more |
-| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +68 more |
+| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +69 more |
 | WorldMonitor test origin (worldmonitor.invalid) | structured — api/_md-url-twin.ts, src/shared/public-rpc-cache.ts, src/utils/dom-utils.ts |
 | worldmonitor.mintlify.dev (worldmonitor.mintlify.dev) | structured — api/docs-mcp.ts, src/config/docs-locale-seo.ts |
 | ws.cso.ie (ws.cso.ie) | structured — scripts/lib/food-prices-adapters/cso.mjs |

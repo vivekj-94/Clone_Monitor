@@ -15061,7 +15061,7 @@ button.popup-link {
   align-items: center;
   transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
   cursor: pointer;
-  z-index: 57;
+  z-index: 53;
   --cluster-color: var(--status-live);
   opacity: 0.65;
 }
@@ -15249,7 +15249,8 @@ button.popup-link {
 }
 
 .cluster-flights,
-.cluster-vessels {
+.cluster-vessels,
+.cluster-weather-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -15258,7 +15259,8 @@ button.popup-link {
 }
 
 .cluster-flight-item,
-.cluster-vessel-item {
+.cluster-vessel-item,
+.cluster-weather-item {
   padding: 4px 8px;
   background: var(--overlay-light);
   border-radius: 4px;
@@ -15273,6 +15275,7 @@ button.popup-link {
 }
 
 .cluster-vessel-item,
+.cluster-weather-item,
 .popup-back {
   font: inherit;
   text-align: start;
@@ -15283,8 +15286,13 @@ button.popup-link {
   overflow-wrap: anywhere;
 }
 
-.cluster-vessel-item {
+.cluster-vessel-item,
+.cluster-weather-item {
   width: 100%;
+}
+
+.weather-group-title {
+  text-transform: uppercase;
 }
 
 .popup-back {
@@ -15297,11 +15305,13 @@ button.popup-link {
 }
 
 .cluster-vessel-item:hover,
+.cluster-weather-item:hover,
 .popup-back:hover {
   background: var(--overlay-medium);
 }
 
 .cluster-vessel-item:focus-visible,
+.cluster-weather-item:focus-visible,
 .popup-back:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -28024,6 +28034,77 @@ body.map-width-resizing {
   color: var(--yellow, #eab308);
   border-color: var(--yellow, #eab308);
 }
+.chat-cite {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 0;
+  margin-left: 1px;
+}
+.chat-cite-link {
+  color: var(--text-dim);
+  font-weight: var(--fw-strong);
+  text-decoration: none;
+  padding: 0 1px;
+}
+.chat-cite-link:hover,
+.chat-cite-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.chat-citations {
+  margin-top: 6px;
+  padding: 6px 9px 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-citations-label {
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+.chat-citations-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chat-citation {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-bottom: 4px;
+  min-width: 0;
+}
+.chat-citation-num {
+  flex: 0 0 auto;
+  min-width: 12px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.chat-citation-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-citation-link {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.4;
+  /* Same face as the answer text above it (.chat-msg-body). */
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  text-decoration: none;
+}
+.chat-citation-link:hover,
+.chat-citation-link:focus-visible {
+  text-decoration: underline;
+}
+.chat-citation-meta {
+  display: block;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+  margin-top: 1px;
+}
 .chat-action-chips {
   display: flex;
   flex-wrap: wrap;
@@ -28948,6 +29029,49 @@ body.map-width-resizing {
 .upgrade-to-pro-business-btn:hover,
 .switch-to-yearly-btn:hover,
 .switch-to-api-starter-btn:hover { border-color: var(--text-dim); }
+
+/* Corporate-domain nudge inside Settings → Account for personal Pro owners. */
+.upgrade-corporate-callout {
+  margin: 4px 0 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.upgrade-corporate-callout-title {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  color: var(--text);
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.upgrade-corporate-callout-desc {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.upgrade-corporate-callout .upgrade-to-pro-business-btn {
+  margin-bottom: 8px;
+}
+
+.upgrade-corporate-callout-team {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.upgrade-corporate-team-link {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.upgrade-corporate-team-link:hover { opacity: 0.85; }
 
 /* Paused plan: updating the card is the only way back, so the button takes
    the card's attention tone (the same text-on-surface pairing as the plan
@@ -31591,11 +31715,13 @@ body.map-width-resizing {
   margin-top: 4px;
 }
 
-.us-notif-slack-input {
-  flex: 1;
+/* Teams and webhook URL fields (#11861). */
+.us-notif-url-input {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   font: inherit;
-  font-size: calc(10px * var(--wm-panel-effective-scale, 1));
+  font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   padding: 5px 8px;
   background: var(--settings-surface-inset);
   border: 1px solid var(--settings-border);
@@ -31603,14 +31729,19 @@ body.map-width-resizing {
   color: var(--settings-text);
 }
 
-.us-notif-slack-input::placeholder {
+.us-notif-url-input::placeholder {
   color: var(--settings-text-secondary);
   opacity: 0.7;
 }
 
-.us-notif-slack-input:focus {
+.us-notif-url-input:focus {
   outline: none;
   border-color: var(--settings-accent);
+}
+
+/* Matches the :focus rule's specificity so the field stays red while it is corrected. */
+.us-notif-url-input.us-notif-input-error {
+  border-color: var(--settings-red);
 }
 
 .us-notif-error {
@@ -31866,7 +31997,7 @@ body.map-width-resizing {
 .sources-search input:focus-visible,
 .panels-search input:focus-visible,
 .mcp-input:focus-visible,
-.us-notif-slack-input:focus-visible,
+.us-notif-url-input:focus-visible,
 .live-news-manage-search-input:focus-visible,
 .deckgl-layer-toggles .layer-search:focus-visible,
 .fw-import-input:focus-visible,
