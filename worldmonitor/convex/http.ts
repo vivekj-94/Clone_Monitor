@@ -22,6 +22,7 @@ import { isRuleEnabledIntent, type RuleSaveResult } from "../shared/alert-rule-s
 import { isPreferenceVariant } from "../shared/cloud-preferences-contract";
 import { normalizeAcquisitionSource } from "../shared/acquisition-source";
 import { briefL10nDeliverableLanguages } from "../shared/ui-languages";
+import { PLAN_CHANGE_REFUSAL_KINDS } from "../shared/plan-change-refusals";
 import { verifyDunningPortalToken } from "./lib/identitySigning";
 import { buildUnsubscribeUrl, EMAIL_UNSUBSCRIBE_PATH, verifyUnsubscribeToken } from "./lib/emailUnsubscribe";
 import {
@@ -38,6 +39,7 @@ import {
   isInvalidCursorPage,
   isInvalidPaginationCursorError,
 } from "./paginationCursor";
+import { extractConvexErrorCode, parseConvexErrorData } from "./lib/convexErrorData";
 
 // App-serving hosts only, aligned with api/_cors.js and server/cors.ts.
 const APP_ORIGIN = /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/;
@@ -139,26 +141,6 @@ async function parseJsonObjectBody<T extends object>(request: Request): Promise<
 }
 
 /**
- * Extract a stable error `code` from a thrown ConvexError.
- *
- * Convex's runtime serializes `error.data` to a JSON string before re-throwing
- * across the function boundary (see registration_impl::serializeConvexErrorData),
- * so by the time an http action's catch block sees the error, `err.data` is a
- * JSON-encoded string. Both shapes are handled:
- *   - `throw new ConvexError("PRO_REQUIRED")`  → data = '"PRO_REQUIRED"' → "PRO_REQUIRED"
- *   - `throw new ConvexError({code: "X", ...})` → data = '{"code":"X",…}'  → "X"
- */
-function parseConvexErrorData(err: unknown): unknown {
-  const raw = (err as { data?: unknown } | undefined)?.data;
-  if (typeof raw !== "string") return raw ?? null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
-  }
-}
-
-/**
  * Alert-ladder capability denial (#4273) → 402 with the structured upsell
  * payload (`error` code, message, upgradeUrl, and the limit or value that
  * tripped). The error is the marketing surface: the client and agents route
@@ -181,17 +163,6 @@ function alertCapabilityDenialResponse(err: unknown): Response | null {
     ...(typeof data.limit === "number" ? { limit: data.limit } : {}),
     ...(typeof data.value === "string" ? { value: data.value } : {}),
   }), { status, headers: { "Content-Type": "application/json" } });
-}
-
-function extractConvexErrorCode(err: unknown): string | null {
-  const parsed = parseConvexErrorData(err);
-  if (typeof parsed === "string") return parsed;
-  if (parsed && typeof parsed === "object") {
-    const data = parsed as Record<string, unknown>;
-    const code = data.code ?? data.kind;
-    if (typeof code === "string") return code;
-  }
-  return null;
 }
 
 // Row-shape bounds every alertRules writer enforces (convex/alertRules.ts
@@ -2234,6 +2205,8 @@ http.route({
       userId?: unknown;
       clientId?: unknown;
       name?: unknown;
+      redirectHost?: unknown;
+      isChatGpt?: unknown;
     }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
@@ -2256,6 +2229,8 @@ http.route({
           userId: body.userId,
           clientId: typeof body.clientId === "string" ? body.clientId : undefined,
           name: typeof body.name === "string" ? body.name : undefined,
+          redirectHost: typeof body.redirectHost === "string" ? body.redirectHost : undefined,
+          isChatGpt: typeof body.isChatGpt === "boolean" ? body.isChatGpt : undefined,
         },
       );
       return new Response(JSON.stringify(result), {
@@ -2515,15 +2490,17 @@ http.route({
         "blocked" in result &&
         result.blocked === true
       ) {
-        // Both blocked shapes share { code, message }; the duplicate-subscription
-        // block carries `subscription`, the pending-payment block (#4438) carries
-        // `pendingPayment`. Forward whichever is present so the client dialog can
-        // render. Both return 409 — the client discriminates on `error` (code).
+        // Blocked responses share { code, message } and return HTTP 409; callers
+        // discriminate on `error` (code) and forward whichever context fields
+        // (`subscription`, `entitlementPlanKey`, `hasBillingPortal`, `pendingPayment`)
+        // are present.
         const blockedBody: Record<string, unknown> = {
           error: result.code,
           message: result.message,
         };
         if ("subscription" in result) blockedBody.subscription = result.subscription;
+        if ("entitlementPlanKey" in result) blockedBody.entitlementPlanKey = result.entitlementPlanKey;
+        if ("hasBillingPortal" in result) blockedBody.hasBillingPortal = result.hasBillingPortal;
         if ("pendingPayment" in result) blockedBody.pendingPayment = result.pendingPayment;
         return new Response(JSON.stringify(blockedBody), {
           status: 409,
@@ -2535,8 +2512,18 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     } catch (err) {
-      if (extractConvexErrorCode(err) === "INVALID_CHECKOUT_PRODUCT") {
+      const errorCode = extractConvexErrorCode(err);
+      if (errorCode === "INVALID_CHECKOUT_PRODUCT") {
         return Response.json({ error: "INVALID_CHECKOUT_PRODUCT" }, { status: 400 });
+      }
+      if (errorCode === "ACCOUNT_DELETION_IN_PROGRESS") {
+        return Response.json(
+          {
+            error: "ACCOUNT_DELETION_IN_PROGRESS",
+            message: "This account is scheduled for deletion and cannot start a new checkout.",
+          },
+          { status: 409 },
+        );
       }
       console.error("[create-checkout] Operation failed", err);
       return new Response(JSON.stringify({ error: "Operation failed" }), {
@@ -2544,6 +2531,33 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     }
+  }),
+});
+
+http.route({
+  path: "/relay/mcp-grant-status",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const unauthorized = await authorizeTenantRelay(request, ["gateway"]);
+    if (unauthorized) return unauthorized;
+
+    const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
+    if (!body) {
+      return Response.json({ error: "INVALID_JSON" }, { status: 400 });
+    }
+
+    if (typeof body.userId !== "string" || body.userId.length === 0) {
+      return Response.json(
+        { error: "MISSING_FIELDS", required: ["userId"] },
+        { status: 400 },
+      );
+    }
+
+    const result = await ctx.runQuery(
+      internal.mcpProTokens.hasNonChatGptMcpGrant,
+      { userId: body.userId },
+    );
+    return Response.json(result, { status: 200 });
   }),
 });
 
@@ -2617,24 +2631,9 @@ http.route({
 // directly). The edge handlers have already verified the Clerk JWT. Each plan
 // change has its own route, so an edge deployment never reaches a Convex
 // deployment that predates the change it relays: that route answers 404.
-const PRO_BUSINESS_UPGRADE_REFUSALS = new Set([
-  "NO_UPGRADEABLE_PRO",
-  "ALREADY_PRO_BUSINESS",
-  "PRO_CANCEL_SCHEDULED",
-  "UPGRADE_IN_PROGRESS",
-  "UPGRADE_RATE_LIMITED",
-  "ACCOUNT_DELETION_IN_PROGRESS",
-  // Pro Monthly → Pro Yearly.
-  "ALREADY_PRO_ANNUAL",
-  "PROMO_ENDED",
-  "PROMO_CODE_REJECTED",
-  // The re-checked charge is above the one the user accepted; nothing changed.
-  "CHARGE_CHANGED",
-  // Pro → API Starter: the account already has an API plan.
-  "ALREADY_API_PLAN",
-  // Dodo accepted the change, then declined the charge; the old plan stays.
-  "PLAN_CHANGE_PAYMENT_FAILED",
-]);
+// The refusals the user can act on answer 409; the list lives in shared/ so
+// the Sentry inbound filters drop exactly these kinds.
+const PRO_BUSINESS_UPGRADE_REFUSALS: ReadonlySet<string> = new Set(PLAN_CHANGE_REFUSAL_KINDS);
 
 /** Runs one plan change and maps its typed refusals for the edge route. */
 function isNotSwitchableResult(result: unknown): result is { kind: "not_switchable"; reason: string } {

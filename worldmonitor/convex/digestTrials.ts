@@ -16,6 +16,7 @@ import {
   internalMutation,
   internalQuery,
   mutation,
+  query,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
@@ -23,7 +24,10 @@ import { FREE_ALERT_MAX_COUNTRIES } from "../shared/alert-capabilities";
 import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
 import { liveMemberAccount } from "./lib/enterpriseAccounts";
 import { loadAlertCapabilities } from "./lib/alertCapabilities";
-import { syncLifecycleEmailVerification } from "./lifecycle/verification";
+import {
+  isIdentityEmailVerifiedWithFallback,
+  syncLifecycleEmailVerification,
+} from "./lifecycle/verification";
 
 export const DIGEST_TRIAL_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 const FOLLOWED_COUNTRY_SCAN_LIMIT = 200;
@@ -46,7 +50,8 @@ export type DigestTrialIneligibleReason =
 
 export type DigestTrialEligibility =
   | { eligible: true }
-  | { eligible: false; reason: DigestTrialIneligibleReason };
+  | { eligible: false; reason: "TRIAL_ALREADY_USED"; trialEndsAt: number }
+  | { eligible: false; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
 
 export async function isDigestTrialEligible(
   ctx: QueryCtx | MutationCtx,
@@ -63,7 +68,7 @@ export async function isDigestTrialEligible(
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .first();
   if (existingTrial) {
-    return { eligible: false, reason: "TRIAL_ALREADY_USED" };
+    return { eligible: false, reason: "TRIAL_ALREADY_USED", trialEndsAt: existingTrial.endsAt };
   }
 
   const userRow = await ctx.db
@@ -166,6 +171,45 @@ export const getDigestTrialByUserId = internalQuery({
   },
 });
 
+export type MyDigestTrialStatus =
+  | { state: "signed_out" }
+  // No users row yet (a new account mid-signup): the client keeps the offer.
+  | { state: "unknown" }
+  | { state: "eligible" }
+  | { state: "active" | "ended"; endsAt: number }
+  | { state: "ineligible"; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
+
+/**
+ * What the S0 email's start-trial link should show. An account that already
+ * has a trial sees its dates instead of a second offer that the mutation would
+ * refuse. Email verification is left to `startDigestTrial` and the overlay.
+ */
+export const getMyDigestTrialStatus = query({
+  args: {},
+  handler: async (ctx): Promise<MyDigestTrialStatus> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity?.subject) return { state: "signed_out" };
+    const now = Date.now();
+    const email = typeof identity.email === "string" ? identity.email.trim().toLowerCase() : "";
+    const eligibility = await isDigestTrialEligible(ctx, identity.subject, email, now);
+    if (eligibility.eligible) return { state: "eligible" };
+    if (eligibility.reason === "ACCOUNT_PRE_LAUNCH") {
+      // isDigestTrialEligible also says pre-launch when the users row is
+      // missing, which for a brand-new account only means "not written yet".
+      const userRow = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+        .first();
+      if (!userRow) return { state: "unknown" };
+    }
+    if (eligibility.reason === "TRIAL_ALREADY_USED") {
+      const endsAt = eligibility.trialEndsAt;
+      return { state: now < endsAt ? "active" : "ended", endsAt };
+    }
+    return { state: "ineligible", reason: eligibility.reason };
+  },
+});
+
 export const startDigestTrial = mutation({
   args: {
     source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
@@ -188,7 +232,15 @@ export const startDigestTrial = mutation({
     }
     const userId = identity.subject;
     const rawEmail = typeof identity.email === "string" ? identity.email.trim() : "";
-    if (identity.emailVerified !== true || !rawEmail) {
+    let emailVerified = identity.emailVerified === true;
+    if (!emailVerified && identity.emailVerified === undefined && rawEmail) {
+      const enrollment = await ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .first();
+      emailVerified = isIdentityEmailVerifiedWithFallback(identity, enrollment);
+    }
+    if (!emailVerified || !rawEmail) {
       throw new ConvexError({
         code: "EMAIL_NOT_VERIFIED",
         message: "A verified account email is required to start the 7-day Pro digest trial.",
@@ -201,12 +253,16 @@ export const startDigestTrial = mutation({
     const now = Date.now();
     const eligibility = await isDigestTrialEligible(ctx, userId, normalizedEmail, now);
     if (!eligibility.eligible) {
+      if (eligibility.reason === "TRIAL_ALREADY_USED") {
+        throw new ConvexError({
+          code: eligibility.reason,
+          message: "This account has already used its 7-day Pro digest trial.",
+          endsAt: eligibility.trialEndsAt,
+        });
+      }
       throw new ConvexError({
         code: eligibility.reason,
-        message:
-          eligibility.reason === "TRIAL_ALREADY_USED"
-            ? "This account has already used its 7-day Pro digest trial."
-            : "This account is not eligible for the 7-day Pro digest trial.",
+        message: "This account is not eligible for the 7-day Pro digest trial.",
       });
     }
 

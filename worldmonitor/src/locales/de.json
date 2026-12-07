@@ -3601,7 +3601,12 @@
       "gateDescription": "Die Länderberichterstattung ist Teil von Pro. Sehen Sie, wie Medien aus jedem Land über jedes Land berichtet haben und woher keine Berichterstattung kam.",
       "noOutletFromRegion": "Kein Medium aus {{region}} hat in diesem Zeitraum über {{country}} berichtet.",
       "intlOrganisations": "Internationale Organisationen",
-      "checkingPlan": "Ihr Tarif wird geprüft…"
+      "checkingPlan": "Ihr Tarif wird geprüft…",
+      "storyMethodSharedWording": "„Gleiche Formulierung“ zeigt fünf oder mehr aufeinanderfolgende Wörter, die Schlagzeilen verschiedener Redaktionen gemeinsam haben. Es ist eine Agenturmeldung, wenn auch Reuters, AP oder AFP die Wörter verwendet haben oder eine Schlagzeile eine dieser Agenturen als Quelle nennt. Eine Übereinstimmung zeigt, dass die Wörter gleich sind, nicht warum.",
+      "sameWording": "Gleiche Formulierung",
+      "sameWordingWire": "Agenturmeldung, Medienorgane: {{count}}",
+      "sameWordingUnrelated": "Nicht verbundene Medienorgane: {{count}}",
+      "audienceDiaspora": "Diaspora-Publikum"
     },
     "widgetBuilder": {
       "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
@@ -5369,6 +5374,22 @@
           "2": "Status der Datenaktualität",
           "3": "Länderbrief"
         }
+      },
+      "fires": {
+        "category": "Naturereignisse",
+        "purpose": "Zeigt aktive satellitengestützte Wärmeanomalien und Branddetektionen, um Großbrände, Industrieabfackelungen und konfliktnahe Brände zu erkennen.",
+        "source": "NASA-FIRMS-Satelliten-Wärmedetektionen kombiniert mit kanadischen CWFIS- und BC-Waldbranddaten über den Dienst seed-fire-detections.",
+        "freshness": "Alle 10 Minuten aus NASA FIRMS und Waldbrandbehörden aktualisiert; einzelne Satellitenüberflüge liegen Minuten bis wenige Stunden hinter Echtzeit.",
+        "confidence": "Detektionen mit hoher Strahlungsleistung sind verlässliche Wärmesignale, doch Satelliten unterscheiden ohne Kontext nicht zwischen Waldbränden, Agrarbränden oder Industriefackeln.",
+        "limitations": {
+          "0": "Die Karte begrenzt gerenderte Detektionen auf 500 pro Aktualisierung; bei Kürzung zeigt die Ebenenzeile angezeigt/gesamt.",
+          "1": "Dichte Bewölkung, Rauch oder Lücken zwischen Satellitenüberflügen können aktive Brände verzögern oder verdecken."
+        },
+        "related": {
+          "0": "Ebene Naturereignisse",
+          "1": "Ebene Wetterwarnungen",
+          "2": "Ebene Klimaanomalien"
+        }
       }
     },
     "fallback": {
@@ -6170,7 +6191,9 @@
         "failedBody": "Wir konnten den Wechsel nicht bestätigen. Prüfen Sie Ihren Plan im Abrechnungsportal, bevor Sie es erneut versuchen, oder schreiben Sie an support@worldmonitor.app.",
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
-        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app.",
+        "declinedTitle": "Zahlung abgelehnt",
+        "declinedBody": "Ihre Zahlung wurde abgelehnt und Ihr Plan hat sich nicht geändert. Aktualisieren Sie Ihre Zahlungsmethode im Abrechnungsportal und versuchen Sie es erneut."
       },
       "dataExport": {
         "heading": "Ihre Daten",

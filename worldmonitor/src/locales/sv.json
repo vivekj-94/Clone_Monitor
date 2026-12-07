@@ -3181,7 +3181,12 @@
       "gateDescription": "Landsbevakning ingår i Pro. Se hur medier i varje land bevakade vilket land som helst, och varifrån bevakning saknades.",
       "noOutletFromRegion": "Inget medium från {{region}} bevakade {{country}} under perioden.",
       "intlOrganisations": "Internationella organisationer",
-      "checkingPlan": "Kontrollerar din plan…"
+      "checkingPlan": "Kontrollerar din plan…",
+      "storyMethodSharedWording": "\"Samma formulering\" visar fem eller fler ord i följd som rubriker från olika redaktioner har gemensamt. Det är byråtext när Reuters, AP eller AFP också använde orden, eller när en rubrik anger en av dem som källa. En träff visar att orden är desamma, inte varför.",
+      "sameWording": "Samma formulering",
+      "sameWordingWire": "Byråtext, medier: {{count}}",
+      "sameWordingUnrelated": "Orelaterade medier: {{count}}",
+      "audienceDiaspora": "Diasporapublik"
     },
     "widgetBuilder": {
       "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
@@ -5369,6 +5374,22 @@
           "2": "Status för dataaktualitet",
           "3": "Underrättelseöversikt"
         }
+      },
+      "fires": {
+        "category": "Naturhändelser",
+        "purpose": "Visar aktiva satellitbaserade värmeanomalier och branddetektioner för att upptäcka större bränder, industrifacklor och bränder nära konfliktområden.",
+        "source": "Satellitvärmedetektioner från NASA FIRMS kombinerade med kanadensiska CWFIS- och BC-brandflöden via tjänsten seed-fire-detections.",
+        "freshness": "Uppdateras var 10:e minut från NASA FIRMS och brandmyndigheter; enskilda satellitpassager släpar efter från minuter till några timmar.",
+        "confidence": "Detektioner med hög FRP är tillförlitliga värmesignaler, men satelliter skiljer utan lokal kontext inte skogsbrand från jordbruksbränning eller industrifackla.",
+        "limitations": {
+          "0": "Kartan begränsar visade detektioner till 500 per uppdatering; lagerraden visar visade/totalt vid avkortning.",
+          "1": "Tät molnighet, rök eller luckor mellan satellitpassager kan fördröja eller dölja aktiva bränder."
+        },
+        "related": {
+          "0": "Lagret Naturhändelser",
+          "1": "Lagret Vädervarningar",
+          "2": "Lagret Klimatanomalier"
+        }
       }
     },
     "fallback": {
@@ -6170,7 +6191,9 @@
         "failedBody": "Vi kunde inte bekräfta bytet. Kontrollera din plan i faktureringsportalen innan du försöker igen, eller mejla support@worldmonitor.app.",
         "accountChangedTitle": "Kontot har bytts",
         "accountChangedBody": "Du bytte konto efter den här prisuppgiften. Starta bytet igen från det konto som du vill flytta till Pro Yearly.",
-        "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app."
+        "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app.",
+        "declinedTitle": "Betalningen nekades",
+        "declinedBody": "Din betalning nekades och din plan har inte ändrats. Uppdatera din betalningsmetod i faktureringsportalen och försök sedan igen."
       },
       "dataExport": {
         "heading": "Dina data",

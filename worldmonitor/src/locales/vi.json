@@ -3572,7 +3572,12 @@
       "gateDescription": "Tin theo quốc gia là một phần của Pro. Xem báo chí ở mỗi nước đã đưa tin về bất kỳ nước nào ra sao, và nơi nào không có tin.",
       "noOutletFromRegion": "Không cơ quan báo chí nào từ {{region}} đưa tin về {{country}} trong khoảng thời gian này.",
       "intlOrganisations": "Tổ chức quốc tế",
-      "checkingPlan": "Đang kiểm tra gói của bạn…"
+      "checkingPlan": "Đang kiểm tra gói của bạn…",
+      "storyMethodSharedWording": "\"Lời lẽ giống nhau\" hiển thị năm từ liên tiếp trở lên mà tiêu đề của các tòa soạn khác nhau cùng dùng. Đó là bản tin hãng thông tấn khi Reuters, AP hoặc AFP cũng dùng những từ đó, hoặc tiêu đề ghi nguồn là một trong các hãng này. Một kết quả trùng khớp cho thấy các từ giống nhau, không cho biết lý do.",
+      "sameWording": "Lời lẽ giống nhau",
+      "sameWordingWire": "Bản tin hãng thông tấn, cơ quan: {{count}}",
+      "sameWordingUnrelated": "Cơ quan không liên quan: {{count}}",
+      "audienceDiaspora": "Độc giả kiều bào"
     },
     "widgetBuilder": {
       "loadFailed": "Không thể mở Trình tạo tiện ích. Tải lại trang và thử lại."
@@ -5339,6 +5344,22 @@
           "2": "Trạng thái độ mới của dữ liệu",
           "3": "Tổng quan quốc gia"
         }
+      },
+      "fires": {
+        "category": "Thiên tai",
+        "purpose": "Hiển thị các bất thường nhiệt vệ tinh đang hoạt động và điểm phát hiện cháy để nhận diện cháy lớn, đuốc đốt công nghiệp và đám cháy gần khu vực xung đột.",
+        "source": "Dữ liệu phát hiện nhiệt vệ tinh NASA FIRMS kết hợp với nguồn cháy rừng CWFIS và BC của Canada qua dịch vụ seed-fire-detections.",
+        "freshness": "Cập nhật mỗi 10 phút từ NASA FIRMS và các cơ quan phòng cháy; từng lượt vệ tinh có độ trễ từ vài phút đến vài giờ.",
+        "confidence": "Các điểm có FRP cao là tín hiệu nhiệt đáng tin cậy, nhưng vệ tinh không phân biệt được cháy rừng với đốt nương rẫy hay đuốc công nghiệp nếu thiếu bối cảnh địa phương.",
+        "limitations": {
+          "0": "Bản đồ giới hạn tối đa 500 điểm phát hiện mỗi lần làm mới; hàng lớp sẽ hiển thị số hiển thị/tổng số khi bị cắt bớt.",
+          "1": "Mây dày, khói đặc hoặc khoảng trống giữa các lượt bay vệ tinh có thể làm chậm hoặc che khuất đám cháy đang hoạt động."
+        },
+        "related": {
+          "0": "Lớp Thiên tai",
+          "1": "Lớp Cảnh báo thời tiết",
+          "2": "Lớp Bất thường khí hậu"
+        }
       }
     },
     "fallback": {
@@ -6126,7 +6147,9 @@
         "failedBody": "Chúng tôi không thể xác nhận việc chuyển đổi. Hãy kiểm tra gói của bạn trong cổng thông tin thanh toán trước khi thử lại, hoặc gửi email đến support@worldmonitor.app.",
         "accountChangedTitle": "Tài khoản đã thay đổi",
         "accountChangedBody": "Bạn đã đổi tài khoản sau khi nhận báo giá này. Hãy bắt đầu lại từ tài khoản bạn muốn chuyển sang Pro Yearly.",
-        "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app."
+        "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app.",
+        "declinedTitle": "Thanh toán bị từ chối",
+        "declinedBody": "Thanh toán của bạn bị từ chối và gói của bạn chưa thay đổi. Cập nhật phương thức thanh toán của bạn trong cổng thông tin thanh toán, sau đó thử lại."
       },
       "dataExport": {
         "heading": "Dữ liệu của bạn",

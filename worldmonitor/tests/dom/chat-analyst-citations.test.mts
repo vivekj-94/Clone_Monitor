@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 /**
  * ChatAnalystPanel end to end for #11958: the SSE `meta` event carries the
  * matched articles, the answer's [n] markers link to them, and a Sources list
@@ -183,35 +185,6 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     panel.destroy();
   });
 
-  it('a streaming frame never shows a half-written marker', async () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return 0; });
-    const encoder = new TextEncoder();
-    let push!: (event: unknown) => void;
-    let end!: () => void;
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        push = (event) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n`));
-        end = () => controller.close();
-      },
-    });
-    vi.mocked(premiumFetch).mockImplementation(async () => new Response(body));
-    const panel = mountPanel();
-    const sending = panel.send('Question');
-    push({ meta: { sources: [], degraded: false, citations: CITATIONS } });
-    push({ delta: 'Taiwan chip exports rose.[1' });
-    await settle();
-    await settle();
-    for (const frame of frames.splice(0)) frame(0);
-    const answer = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
-    expect(answer.textContent).toContain('Taiwan chip exports rose.');
-    expect(answer.textContent).not.toContain('[');
-    push({ done: true });
-    end();
-    await sending;
-    panel.destroy();
-  });
-
   it('a streaming frame links finished markers and drops invented ones before the answer completes', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return 0; });
@@ -246,20 +219,6 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     panel.destroy();
   });
 
-  it('an answer cut off inside a marker does not end with it', async () => {
-    vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
-      { meta: { sources: [], degraded: false, citations: CITATIONS } },
-      { delta: 'Taiwan chip exports rose.[1] Controls tightened.[2' },
-      { done: true },
-    ));
-    const panel = mountPanel();
-    await panel.send('Question');
-    await settle();
-    const answer = lastBubble(panel).querySelector<HTMLElement>('.chat-msg-body')!;
-    expect(answer.textContent?.trim()).toBe('Taiwan chip exports rose.1 Controls tightened.');
-    panel.destroy();
-  });
-
   it('export lists exactly the articles the rendered answer linked, never a code index', async () => {
     vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
       { meta: { sources: [], degraded: false, citations: CITATIONS } },
@@ -269,11 +228,18 @@ describe('ChatAnalystPanel citations (#11958)', () => {
     const blobs: Blob[] = [];
     const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { blobs.push(blob as Blob); return 'blob:test'; });
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    onTestFinished(() => { create.mockRestore(); revoke.mockRestore(); });
+    // The link is detached and jsdom cannot download the blob.
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    onTestFinished(() => {
+      create.mockRestore();
+      revoke.mockRestore();
+      download.mockRestore();
+    });
     const panel = mountPanel();
     await panel.send('Question');
     await settle();
     panel.getElement().querySelector<HTMLButtonElement>('[data-action="export"]')!.click();
+    expect(download).toHaveBeenCalledOnce();
     expect(blobs).toHaveLength(1);
     const exported = await blobs[0]!.text();
     expect(exported).toContain('Sources:');

@@ -171,6 +171,10 @@ describe('citation markers', () => {
     assert.equal(neutralizeCitationMarkers('A [\u200e2] B [\u20602] C [\u202e2\u202c] D \uff3b2\uff3d E [ 2 ]'), 'A (2) B (2) C (2) D (2) E (2)');
   });
 
+  it('neutralizeCitationMarkers keeps only the digits of an entity- or tag-padded marker', () => {
+    assert.equal(neutralizeCitationMarkers('A &#91;<b>\uff112</b>&#93; B &lbrack;<!--x-->3&rbrack; C'), 'A (12) B (3) C');
+  });
+
   it('neutralizeCitationMarkers deletes nothing outside a marker, so it cannot join text a sanitizer already checked', () => {
     // A joiner inside a blocked phrase must survive: deleting it after the
     // prompt sanitizer ran would hand the model the clean phrase.
@@ -309,8 +313,8 @@ describe('citation markers', () => {
     });
     assert.equal(
       line,
-      '[2] Ports reopen \\!\\[x\\]\\(https://evil\\.example/p\\.png\\) \\[click\\]\\(https://evil\\.example/\\) '
-        + '(Wire \\[x\\]\\(https://evil\\.example/\\), Dec 5) <https://news.example/a?b=1>',
+      '[2] Ports reopen \\!\\[x\\]\\(https:/\\/evil\\.example/p\\.png\\) \\[click\\]\\(https:/\\/evil\\.example/\\) '
+        + '(Wire \\[x\\]\\(https:/\\/evil\\.example/\\), Dec 5) <https://news.example/a?b=1>',
     );
     assert.doesNotMatch(line, /(?<!\\)\]\(/, 'no unescaped link or image syntax');
     assert.equal(formatCitationSourceLine({ n: 1, title: 'Plain title', url: 'https://a.example/' }), '[1] Plain title <https://a.example/>');

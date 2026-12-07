@@ -3705,7 +3705,12 @@
       "gateDescription": "Izvještavanje po zemljama dio je Pro paketa. Pogledajte kako su mediji iz svake zemlje izvještavali o bilo kojoj zemlji i odakle izvještaja nije bilo.",
       "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
       "intlOrganisations": "Međunarodne organizacije",
-      "checkingPlan": "Provjera vašeg paketa…"
+      "checkingPlan": "Provjera vašeg paketa…",
+      "storyMethodSharedWording": "\"Ista formulacija\" prikazuje pet ili više uzastopnih riječi koje naslovi različitih redakcija dijele. To je agenturna kopija kada su Reuters, AP ili AFP koristili te riječi, ili naslov jednu od njih navodi kao izvor. Pronalazak pokazuje da su riječi identične, ali ne zašto.",
+      "sameWording": "Ista formulacija",
+      "sameWordingWire": "Agenturna kopija, mediji: {{count}}",
+      "sameWordingUnrelated": "Nepovezani mediji: {{count}}",
+      "audienceDiaspora": "Publika u dijaspori"
     },
     "widgetBuilder": {
       "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
@@ -5409,6 +5414,22 @@
           "2": "Status ažurnosti podataka",
           "3": "Obavještajni pregled"
         }
+      },
+      "fires": {
+        "category": "Prirodni događaji",
+        "purpose": "Prikazuje aktivne satelitske toplinske anomalije i detekcije požara za uočavanje velikih požara, industrijskih baklji i požara u blizini sukoba.",
+        "source": "Satelitske toplinske detekcije NASA FIRMS u kombinaciji s kanadskim podacima CWFIS i BC o požarima putem servisa seed-fire-detections.",
+        "freshness": "Ažurira se svakih 10 minuta iz NASA FIRMS i vatrogasnih agencija; pojedinačni preleti satelita kasne od nekoliko minuta do nekoliko sati.",
+        "confidence": "Detekcije s visokim FRP-om pouzdani su toplinski signali, ali sateliti bez lokalnog konteksta ne razlikuju šumske požare od poljoprivrednog spaljivanja ili industrijskih baklji.",
+        "limitations": {
+          "0": "Karta ograničava prikazane detekcije na 500 po osvježavanju; redak sloja prikazuje prikazano/ukupno pri skraćivanju.",
+          "1": "Gusta naoblaka, dim ili razmaci između satelitskih preleta mogu odgoditi ili prikriti aktivne požare."
+        },
+        "related": {
+          "0": "Sloj Prirodni događaji",
+          "1": "Sloj Vremenska upozorenja",
+          "2": "Sloj Klimatske anomalije"
+        }
       }
     },
     "fallback": {
@@ -6224,7 +6245,9 @@
         "failedBody": "Nismo mogli potvrditi prijelaz. Prije ponovnog pokušaja provjerite svoj plan u portalu za naplatu ili pošaljite e-poštu na support@worldmonitor.app.",
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
-        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."
+        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app.",
+        "declinedTitle": "Plaćanje odbijeno",
+        "declinedBody": "Vaše plaćanje je odbijeno i vaš plan se nije promijenio. Ažurirajte svoju metodu plaćanja u portalu za naplatu, zatim pokušajte ponovno."
       },
       "dataExport": {
         "heading": "Vaši podaci",

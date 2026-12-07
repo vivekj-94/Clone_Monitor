@@ -3659,7 +3659,12 @@
       "gateDescription": "Relacje według krajów są częścią Pro. Zobacz, jak media z każdego kraju relacjonowały dowolny kraj i skąd zabrakło relacji.",
       "noOutletFromRegion": "Żadne medium z regionu {{region}} nie relacjonowało kraju {{country}} w tym okresie.",
       "intlOrganisations": "Organizacje międzynarodowe",
-      "checkingPlan": "Sprawdzanie Twojego planu…"
+      "checkingPlan": "Sprawdzanie Twojego planu…",
+      "storyMethodSharedWording": "„Identyczne sformułowanie” pokazuje co najmniej pięć słów z rzędu, które powtarzają się w nagłówkach różnych redakcji. To materiał agencyjny, gdy tych samych słów użyły też Reuters, AP lub AFP albo nagłówek podaje jedną z nich jako źródło. Dopasowanie pokazuje, że słowa są takie same, a nie dlaczego.",
+      "sameWording": "Identyczne sformułowanie",
+      "sameWordingWire": "Materiał agencyjny, media: {{count}}",
+      "sameWordingUnrelated": "Niezwiązane media: {{count}}",
+      "audienceDiaspora": "Publiczność diaspory"
     },
     "widgetBuilder": {
       "loadFailed": "Nie udało się otworzyć Konstruktora widgetów. Odśwież stronę i spróbuj ponownie."
@@ -5429,6 +5434,22 @@
           "2": "Status aktualności danych",
           "3": "Raport wywiadowczy"
         }
+      },
+      "fires": {
+        "category": "Zjawiska naturalne",
+        "purpose": "Wyświetla aktywne satelitarne anomalie termiczne i wykrycia pożarów, umożliwiając identyfikację dużych pożarów, pochodni przemysłowych oraz pożarów w pobliżu konfliktów.",
+        "source": "Satelitarne detekcje termiczne NASA FIRMS połączone z kanadyjskimi danymi pożarowymi CWFIS i BC poprzez usługę seed-fire-detections.",
+        "freshness": "Aktualizowane co 10 minut z NASA FIRMS i agencji pożarowych; poszczególne przeloty satelitów mają opóźnienie od minut do kilku godzin.",
+        "confidence": "Detekcje o wysokim FRP są wiarygodnymi sygnałami termicznymi, ale bez lokalnego kontekstu satelity nie odróżniają pożaru lasu od wypalania rolnego czy pochodni przemysłowej.",
+        "limitations": {
+          "0": "Mapa ogranicza liczbę wyświetlanych wykryć do 500 na odświeżenie; przy przycięciu wiersz warstwy pokazuje wyświetlone/łączne.",
+          "1": "Gęste zachmurzenie, dym lub przerwy między przelotami satelitów mogą opóźnić lub ukryć aktywne pożary."
+        },
+        "related": {
+          "0": "Zdarzenia naturalne",
+          "1": "Ostrzeżenia pogodowe",
+          "2": "Anomalie klimatyczne"
+        }
       }
     },
     "fallback": {
@@ -6258,7 +6279,9 @@
         "failedBody": "Nie udało się potwierdzić przejścia. Zanim spróbujesz ponownie, sprawdź swój plan w portalu rozliczeń lub napisz na support@worldmonitor.app.",
         "accountChangedTitle": "Zmieniono konto",
         "accountChangedBody": "Konto zostało zmienione po otrzymaniu tej wyceny. Rozpocznij przejście od nowa z konta, które chcesz przenieść na Pro Yearly.",
-        "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app."
+        "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app.",
+        "declinedTitle": "Płatność odrzucona",
+        "declinedBody": "Twoja płatność została odrzucona i Twój plan się nie zmienił. Zaktualizuj metodę płatności w portalu rozliczeń, a następnie spróbuj ponownie."
       },
       "dataExport": {
         "heading": "Twoje dane",

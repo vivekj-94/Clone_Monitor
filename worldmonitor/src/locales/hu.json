@@ -3670,7 +3670,12 @@
       "gateDescription": "Az országonkénti tudósítás a Pro része. Nézze meg, hogyan számoltak be az egyes országok médiumai bármely országról, és honnan hiányzott a tudósítás.",
       "noOutletFromRegion": "Ebben az időszakban egyetlen {{region}} régióbeli médium sem számolt be erről: {{country}}.",
       "intlOrganisations": "Nemzetközi szervezetek",
-      "checkingPlan": "Az előfizetés ellenőrzése…"
+      "checkingPlan": "Az előfizetés ellenőrzése…",
+      "storyMethodSharedWording": "Az „Azonos szövegezés” öt vagy több egymást követő szót mutat, amely különböző szerkesztőségek címeiben megegyezik. Hírügynökségi anyag, ha a Reuters, az AP vagy az AFP is ugyanezeket a szavakat használta, vagy egy cím valamelyiküket forrásként nevezi meg. Az egyezés azt mutatja, hogy a szavak azonosak, azt nem, hogy miért.",
+      "sameWording": "Azonos szövegezés",
+      "sameWordingWire": "Hírügynökségi anyag, médiumok: {{count}}",
+      "sameWordingUnrelated": "Nem kapcsolódó médiumok: {{count}}",
+      "audienceDiaspora": "Diaszpóra közönség"
     },
     "widgetBuilder": {
       "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
@@ -5369,6 +5374,22 @@
           "2": "Az adatfrissesség állapota",
           "3": "Hírszerzési összefoglaló"
         }
+      },
+      "fires": {
+        "category": "Természeti események",
+        "purpose": "Aktív műholdas hőanomáliákat és tűzészleléseket jelenít meg a nagyobb tüzek, ipari fáklyák és konfliktusok közeli tüzek azonosításához.",
+        "source": "NASA FIRMS műholdas hőészlelések a kanadai CWFIS és BC tűzvédelmi adatokkal egyesítve a seed-fire-detections szolgáltatáson keresztül.",
+        "freshness": "10 percenként frissül a NASA FIRMS és a tűzvédelmi ügynökségek adataiból; az egyes műholdátvonulások percektől néhány óráig késhetnek.",
+        "confidence": "A magas FRP értékű észlelések megbízható hőjelek, de a műholdak helyi kontextus nélkül nem különböztetik meg az erdőtüzet a mezőgazdasági égetéstől vagy ipari fáklyától.",
+        "limitations": {
+          "0": "A térkép frissítésenként legfeljebb 500 észlelést jelenít meg; vágás esetén a rétegsor a megjelenített/összes arányt mutatja.",
+          "1": "A sűrű felhőzet, füst vagy az átvonulások közötti szünetek késleltethetik vagy elfedhetik az aktív tüzeket."
+        },
+        "related": {
+          "0": "Természeti események réteg",
+          "1": "Időjárási riasztások réteg",
+          "2": "Éghajlati anomáliák réteg"
+        }
       }
     },
     "fallback": {
@@ -6170,7 +6191,9 @@
         "failedBody": "Nem tudtuk megerősíteni a váltást. Mielőtt újra próbálkozna, ellenőrizze csomagját a számlázási portálon, vagy írjon a support@worldmonitor.app címre.",
         "accountChangedTitle": "A fiók megváltozott",
         "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
-        "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre."
+        "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre.",
+        "declinedTitle": "Fizetés elutasítva",
+        "declinedBody": "A fizetését elutasították, és a csomagja nem változott. Frissítse fizetési módját a számlázási portálon, majd próbálja újra."
       },
       "dataExport": {
         "heading": "Az adataid",
