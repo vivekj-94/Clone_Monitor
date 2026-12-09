@@ -2214,7 +2214,20 @@
       "productionProLocked": "Uaktualnij do PRO, aby uzyskać udziały krajów górnictwwa i rafinacji z koncentracją (indeks koncentracji producenta) według etapu.",
       "partialTransitCoverage": "Dane tranzytu niedostępne: {{names}}",
       "oilPipelinesUnavailable": "Dane dotyczące rurociągów naftowych są niedostępne",
-      "gasPipelinesUnavailable": "Dane dotyczące rurociągów gazowych są niedostępne"
+      "gasPipelinesUnavailable": "Dane dotyczące rurociągów gazowych są niedostępne",
+      "factWarning": "Ostrzeżenie",
+      "factTraffic": "Ruch vs norma",
+      "factCoverage": "Użyteczne pokrycie",
+      "warningsUnavailable": "Ostrzeżenia niedostępne",
+      "transitCountUnavailable": "Liczba tranzytów niedostępna",
+      "coverageTimeUnavailable": "Czas pokrycia niedostępny",
+      "partialCoverage": "częściowe pokrycie",
+      "avg7dVsBaseline": "Średnia 7 dni {{avg}}/dzień vs poziom bazowy {{baseline}}/dzień",
+      "baselinePerDay": "poziom bazowy {{baseline}}/dzień",
+      "flowVsNormal": "~{{current}} mln baryłek/d ({{pct}}% normy {{baseline}} mln baryłek/d)",
+      "coverageTransits": "tranzyty {{date}}",
+      "coverageFlow": "przepływ {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "positiveNewsFeed": {
       "noStories": "Brak artykułów w tej kategorii"
@@ -5616,7 +5629,9 @@
       "metaScene": "Chmury sceny",
       "metaSun": "Wysokość słońca",
       "showCloudy": "Uwzględnij pochmurne daty ({{count}})",
-      "eventMark": "Zdarzenie {{date}}"
+      "eventMark": "Zdarzenie {{date}}",
+      "reportAnchor": "Odniesione do pierwszego raportu · {{date}}",
+      "reportMark": "Pierwszy raport {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5872,17 +5887,29 @@
       "latest": "Najnowsze zdjęcie",
       "nextPass": "Następny przelot",
       "noImage": "Nie znaleziono niedawnego zdjęcia",
+      "noGeostationary": "Brak obrazu geostacjonarnego z okolic tego ostrzeżenia",
       "noPass": "Brak przelotu w ciągu 72 godzin",
       "openEvidence": "Otwórz dowody",
       "compareEvent": "Przed / po",
       "compareEventLocked": "Przed / po · Pro",
+      "compareReport": "Zdjęcia z okolic daty raportu",
+      "compareReportLocked": "Zdjęcia z okolic daty raportu · Pro",
       "compareSearching": "Szukanie zdjęć przed i po {{date}}…",
       "compareNoAfter": "Od {{date}} nie ma jeszcze czystego zdjęcia.",
+      "predatesEvent": "Wykonano przed początkiem tego zdarzenia {{date}}",
       "compareNoAfterWindow": "Brak czystego zdjęcia w ciągu {{days}} dni po {{date}}.",
       "compareNoBefore": "Brak czystego zdjęcia przed {{date}} w okresie archiwum.",
       "compareFailed": "Wyszukiwanie w archiwum nie powiodło się. Spróbuj ponownie.",
       "imageAlt": "Widok satelitarny z {{source}}",
       "unavailable": "Nie udało się wczytać zdjęć satelitarnych.",
+      "evidenceWildfires": "Optyczny i radarowy zasięg spalenizny",
+      "evidenceFloods": "Radarowy zasięg wody (przenika chmury)",
+      "evidenceFloodsOptical": "Optyczny zasięg wody (radar niedostępny)",
+      "evidenceStorms": "Geostacjonarny obraz pogodowy z okolic czasu ostrzeżenia",
+      "evidenceVolcanoes": "Optyczny zasięg popiołu, lawy i spalenizny",
+      "evidenceVolcanoesRadar": "Radarowa zmiana powierzchni (optyka zasłonięta)",
+      "evidenceLandslides": "Optyczna zmiana powierzchni",
+      "evidenceLandslidesRadar": "Radarowa zmiana zbocza (optyka zasłonięta)",
       "fire": {
         "title": "Detekcja pożarów z satelity",
         "detected": "Wykryto",
@@ -6101,7 +6128,6 @@
           "confirmTurnOff": "Wyłączyć logowanie z Claude? Członkowie, którzy już się zalogowali, zachowają dostęp jeszcze przez maksymalnie godzinę.",
           "errors": {
             "invalid": "Wpisz adres URL wydawcy Claude w formacie https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Inne konto World Monitor już ufa temu wydawcy. Skontaktuj się z pomocą techniczną.",
             "limit": "To konto już ufa maksymalnej liczbie 10 wydawców. Najpierw usuń jednego.",
             "failed": "Nie można zaktualizować logowania z Claude. Spróbuj ponownie.",
             "loadFailed": "Nie można załadować ustawień logowania z Claude."

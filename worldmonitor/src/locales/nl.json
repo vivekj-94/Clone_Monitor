@@ -1769,7 +1769,20 @@
       "productionProLocked": "Upgrade naar PRO voor aandelen mijn- en raffinaderijen per land met concentratie (producentenconcentratie-index) per fase.",
       "partialTransitCoverage": "{{names}} transitgegevens niet beschikbaar",
       "oilPipelinesUnavailable": "Oliepijplijngegevens niet beschikbaar",
-      "gasPipelinesUnavailable": "Gaspijplijngegevens niet beschikbaar"
+      "gasPipelinesUnavailable": "Gaspijplijngegevens niet beschikbaar",
+      "factWarning": "Waarschuwing",
+      "factTraffic": "Verkeer vs normaal",
+      "factCoverage": "Bruikbare dekking",
+      "warningsUnavailable": "Waarschuwingen niet beschikbaar",
+      "transitCountUnavailable": "Aantal passages niet beschikbaar",
+      "coverageTimeUnavailable": "Dekkingstijd niet beschikbaar",
+      "partialCoverage": "gedeeltelijke dekking",
+      "avg7dVsBaseline": "7d gem. {{avg}}/dag vs basislijn {{baseline}}/dag",
+      "baselinePerDay": "basislijn {{baseline}}/dag",
+      "flowVsNormal": "~{{current}} mb/d ({{pct}}% van {{baseline}} mb/d normaal)",
+      "coverageTransits": "passages {{date}}",
+      "coverageFlow": "stroom {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "positiveNewsFeed": {
       "noStories": "Nog geen verhalen in deze categorie"
@@ -5544,7 +5557,9 @@
       "metaScene": "Bewolking van de scène",
       "metaSun": "Zonhoogte",
       "showCloudy": "Bewolkte datums opnemen ({{count}})",
-      "eventMark": "Gebeurtenis {{date}}"
+      "eventMark": "Gebeurtenis {{date}}",
+      "reportAnchor": "Verankerd op eerste melding · {{date}}",
+      "reportMark": "Eerste melding {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5784,17 +5799,29 @@
       "latest": "Nieuwste beeld",
       "nextPass": "Volgende overkomst",
       "noImage": "Geen recent beeld gevonden",
+      "noGeostationary": "Geen geostationair beeld rond deze waarschuwing",
       "noPass": "Geen overkomst binnen 72 uur",
       "openEvidence": "Bewijs openen",
       "compareEvent": "Voor / na",
       "compareEventLocked": "Voor / na · Pro",
+      "compareReport": "Beelden rond de meldingsdatum",
+      "compareReportLocked": "Beelden rond de meldingsdatum · Pro",
       "compareSearching": "Opnamen voor en na {{date}} zoeken…",
       "compareNoAfter": "Nog geen heldere opname sinds {{date}}.",
+      "predatesEvent": "Opgenomen vóór het begin van deze gebeurtenis op {{date}}",
       "compareNoAfterWindow": "Geen heldere opname in de {{days}} dagen na {{date}}.",
       "compareNoBefore": "Geen heldere opname vóór {{date}} in de archiefperiode.",
       "compareFailed": "Zoeken in het archief mislukt. Probeer opnieuw.",
       "imageAlt": "Satellietbeeld van {{source}}",
       "unavailable": "Satellietbeelden konden niet worden geladen.",
+      "evidenceWildfires": "Optische en radar-brandomvang",
+      "evidenceFloods": "Radar-wateromvang (ziet door bewolking)",
+      "evidenceFloodsOptical": "Optische wateromvang (radar niet beschikbaar)",
+      "evidenceStorms": "Geostationair weerbeeld rond het waarschuwingstijdstip",
+      "evidenceVolcanoes": "Optische as-, lava- en brandomvang",
+      "evidenceVolcanoesRadar": "Radar-oppervlakteverandering (optisch bedekt)",
+      "evidenceLandslides": "Optische oppervlakteverandering",
+      "evidenceLandslidesRadar": "Radar-hellingverandering (optisch bedekt)",
       "fire": {
         "title": "Satellietbranddetectie",
         "detected": "Gedetecteerd",
@@ -6013,7 +6040,6 @@
           "confirmTurnOff": "Aanmelden via Claude uitzetten? Leden die zich al hebben aangemeld, behouden maximaal een uur toegang.",
           "errors": {
             "invalid": "Voer een URL van een Claude-uitgever in met de indeling https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Een ander World Monitor-account vertrouwt deze uitgever al. Neem contact op met ondersteuning.",
             "limit": "Dit account vertrouwt al het maximum van 10 uitgevers. Verwijder er eerst een.",
             "failed": "Kon aanmelden via Claude niet bijwerken. Probeer het opnieuw.",
             "loadFailed": "Kon de instellingen voor aanmelden via Claude niet laden."

@@ -1769,7 +1769,20 @@
       "productionProLocked": "Uppgradera till PRO för gruv- och raffinaderiländsandelar med koncentration (producentkoncentrationsindex) per steg.",
       "partialTransitCoverage": "Transitdata otillgänglig: {{names}}",
       "oilPipelinesUnavailable": "Data om oljeledningar är inte tillgängliga",
-      "gasPipelinesUnavailable": "Data om gasledningar är inte tillgängliga"
+      "gasPipelinesUnavailable": "Data om gasledningar är inte tillgängliga",
+      "factWarning": "Varning",
+      "factTraffic": "Trafik vs normalt",
+      "factCoverage": "Användbar täckning",
+      "warningsUnavailable": "Varningar inte tillgängliga",
+      "transitCountUnavailable": "Antal transiteringar inte tillgängligt",
+      "coverageTimeUnavailable": "Täckningstid inte tillgänglig",
+      "partialCoverage": "partiell täckning",
+      "avg7dVsBaseline": "7d snitt {{avg}}/dag vs baslinje {{baseline}}/dag",
+      "baselinePerDay": "baslinje {{baseline}}/dag",
+      "flowVsNormal": "~{{current}} mb/d ({{pct}}% av {{baseline}} mb/d normalt)",
+      "coverageTransits": "transiteringar {{date}}",
+      "coverageFlow": "flöde {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "positiveNewsFeed": {
       "noStories": "Inga berättelser i denna kategori ännu"
@@ -5544,7 +5557,9 @@
       "metaScene": "Moln i scenen",
       "metaSun": "Solhöjd",
       "showCloudy": "Inkludera molniga datum ({{count}})",
-      "eventMark": "Händelse {{date}}"
+      "eventMark": "Händelse {{date}}",
+      "reportAnchor": "Förankrat i första rapporten · {{date}}",
+      "reportMark": "Första rapporten {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5784,17 +5799,29 @@
       "latest": "Senaste bild",
       "nextPass": "Nästa överflygning",
       "noImage": "Ingen ny bild hittades",
+      "noGeostationary": "Ingen geostationär bild kring denna varning",
       "noPass": "Ingen överflygning inom 72 timmar",
       "openEvidence": "Öppna bevis",
       "compareEvent": "Före / efter",
       "compareEventLocked": "Före / efter · Pro",
+      "compareReport": "Bilder kring rapportdatumet",
+      "compareReportLocked": "Bilder kring rapportdatumet · Pro",
       "compareSearching": "Söker bilder före och efter {{date}}…",
       "compareNoAfter": "Ingen klar bild sedan {{date}} ännu.",
+      "predatesEvent": "Tagen innan händelsen började den {{date}}",
       "compareNoAfterWindow": "Ingen klar bild under de {{days}} dagarna efter {{date}}.",
       "compareNoBefore": "Ingen klar bild före {{date}} i arkivperioden.",
       "compareFailed": "Arkivsökningen misslyckades. Försök igen.",
       "imageAlt": "Satellitvy från {{source}}",
       "unavailable": "Satellitbilderna kunde inte läsas in.",
+      "evidenceWildfires": "Optisk och radarbaserad brandutbredning",
+      "evidenceFloods": "Radarutbredning av vatten (ser genom moln)",
+      "evidenceFloodsOptical": "Optisk vattenutbredning (radar ej tillgänglig)",
+      "evidenceStorms": "Geostationär väderbild kring varningstiden",
+      "evidenceVolcanoes": "Optisk ask-, lava- och brandutbredning",
+      "evidenceVolcanoesRadar": "Radarytförändring (optik skymd)",
+      "evidenceLandslides": "Optisk ytförändring",
+      "evidenceLandslidesRadar": "Radarsläntförändring (optik skymd)",
       "fire": {
         "title": "Upptäckning av satellielbränder",
         "detected": "Upptäckt",
@@ -6013,7 +6040,6 @@
           "confirmTurnOff": "Slå av inloggning från Claude? Medlemmar som redan loggat in behåller åtkomst i upp till en timme.",
           "errors": {
             "invalid": "Ange en Claude-utfärdar-URL i formatet https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Ett annat World Monitor-konto litar redan på denna utfärdare. Kontakta support.",
             "limit": "Det här kontot litar redan på maximalt 10 utfärdare. Ta bort en först.",
             "failed": "Kunde inte uppdatera inloggning från Claude. Försök igen.",
             "loadFailed": "Kunde inte läsa in inställningarna för inloggning från Claude."
