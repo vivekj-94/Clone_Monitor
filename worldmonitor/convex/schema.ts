@@ -361,6 +361,14 @@ export default defineSchema({
     .index("by_country", ["country"])
     .index("by_user_country", ["userId", "country"]),
 
+  // Per-user followed horizontal intelligence beats (free = 1, Pro = all 6).
+  // One row per account keeps cap enforcement atomic without extra lock tables.
+  followedBeats: defineTable({
+    userId: v.string(),
+    beats: v.array(v.string()),
+    updatedAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
   // Aggregate-counter table for `countFollowers`. One row per country, kept
   // in lockstep with `followedCountries` row inserts/deletes by the
   // followCountry/unfollowCountry/mergeAnonymousLocal mutations (atomic
@@ -1362,7 +1370,7 @@ export default defineSchema({
     userId: v.string(),
     startedAt: v.number(),
     endsAt: v.number(),
-    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
+    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings"), v.literal("soft_wall")),
     provisionedRuleId: v.optional(v.id("alertRules")),
     // Set when the trial switched an existing "full" rule to the daily digest:
     // the rule's own delivery fields before the switch, written back at
@@ -1403,6 +1411,7 @@ export default defineSchema({
       v.union(
         v.literal("trial_started"),
         v.literal("country_followed"),
+        v.literal("beat_followed"),
         v.literal("dismissed"),
       ),
     ),

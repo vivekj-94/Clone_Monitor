@@ -10954,6 +10954,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/check-storage-facility-coordinates.mjs"
+        },
+        {
           "path": "scripts/fetch-osm-bases.mjs"
         }
       ]
@@ -18747,6 +18750,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/_regional-energy-source.mjs"
+        },
+        {
           "path": "scripts/seed-fuel-prices.mjs"
         },
         {
@@ -20720,6 +20726,20 @@
       "references": [
         {
           "path": "scripts/seed-energy-intelligence.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.openstreetmap.org",
+      "provider": "www.openstreetmap.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/components/StorageFacilityMapPanel.ts"
         }
       ]
     },
@@ -23124,6 +23144,9 @@
         },
         {
           "path": "scripts/check-population-exposure.mjs"
+        },
+        {
+          "path": "scripts/check-storage-facility-coordinates.mjs"
         },
         {
           "path": "scripts/comparison-shortlist.mjs"

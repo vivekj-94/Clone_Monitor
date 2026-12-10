@@ -81,10 +81,18 @@ import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import {
   derivePipelinePublicBadge,
+  pipelineBadgeExpiryMs,
   type PipelineEvidenceInput,
   type PipelinePublicBadge,
 } from '@/shared/pipeline-evidence';
 import { getCachedPipelineRegistries } from '@/shared/pipeline-registry-store';
+import {
+  ensurePipelineRoutes,
+  getCachedPipelineRoutes,
+  resolvePipelineRoutes,
+  resolvePipelineSegmentColor,
+  type PipelineRouteSet,
+} from '@/services/pipeline-routes';
 import {
   deriveStoragePublicBadge,
   type StorageEvidenceInput,
@@ -162,6 +170,7 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
 import { MapPopup, weatherPopupContent, type PopupType } from './MapPopup';
 import { formatSceneTime } from './map-popup-imagery';
+import { normalizeCropHalfSizeKm } from '@/shared/storage-evidence';
 import { fireDetectionPopupData } from './map-popup-fire';
 import { renderMilitaryVesselTooltipHtml } from './deckgl-tooltip-renderers';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
@@ -1057,6 +1066,28 @@ export class DeckGLMap {
   private lastCableHighlightSignature = '';
   private lastCableHealthSignature = '';
   private lastPipelineHighlightSignature = '';
+  private lastEnergyPipelineHighlightSignature = '';
+  private unsubscribePipelineRoutes: (() => void) | null = null;
+  private cachedEnergyPipelineGas: unknown = null;
+  private cachedEnergyPipelineOil: unknown = null;
+  private cachedEnergyPipelineRouteSet: PipelineRouteSet | null = null;
+  private cachedEnergyPipelineBadgeExpiryMs = Infinity;
+  private cachedEnergyPipelineData: Array<{
+    id: string;
+    name: string;
+    operator: string;
+    commodityType: string;
+    points: Array<[number, number]>;
+    badge: PipelinePublicBadge;
+    coveredBy: number;
+    approximate: boolean;
+  }> | null = null;
+  // Stable reference so the route loader registers this instance once, however often it renders.
+  // render(), not updateLayers(): while rendering is paused (hidden window) render() records
+  // the redraw as pending, where updateLayers() would drop it.
+  private readonly onPipelineRoutesLoaded = (): void => {
+    if (!this.destroyed) this.render();
+  };
   // Static facility catalogs filtered once per map instance (#7777). The
   // nuclear and data-center builders run on every render; a fresh .filter()
   // per render hands deck.gl a new data container each time, so the
@@ -2249,6 +2280,7 @@ export class DeckGLMap {
       layers.push(this.createEnergyPipelinesLayer());
     } else {
       this.layerCache.delete('pipelines-layer');
+      this.layerCache.delete('energy-pipelines-layer');
     }
 
     // Fuel shortage pins. One pin per active shortage placed at the country
@@ -2908,7 +2940,8 @@ export class DeckGLMap {
   // for to open its drawer. Falls back to the static layer if bootstrap
   // hasn't hydrated yet (e.g. variant switch before the fetch completes).
   private createEnergyPipelinesLayer(): PathLayer {
-    const cacheKey = 'pipelines-layer';
+    const layerId = 'pipelines-layer';
+    const energyCacheKey = 'energy-pipelines-layer';
     const highlightedPipelines = this.highlightedAssets.pipeline;
     const highlightSignature = this.getSetSignature(highlightedPipelines);
 
@@ -2928,6 +2961,8 @@ export class DeckGLMap {
       points: Array<[number, number]>;
       badge: PipelinePublicBadge;
       coveredBy: number;
+      /** Route is graded low accuracy by its source; drawn fainter. */
+      approximate: boolean;
     }
 
     // Read through the shared store instead of getHydratedData directly —
@@ -2938,47 +2973,98 @@ export class DeckGLMap {
       gas: { pipelines?: Record<string, RawEntry> } | undefined;
       oil: { pipelines?: Record<string, RawEntry> } | undefined;
     };
-    const rawEntries: RawEntry[] = [
-      ...Object.values(gas?.pipelines ?? {}),
-      ...Object.values(oil?.pipelines ?? {}),
-    ];
+    const routeSet = getCachedPipelineRoutes();
 
-    // Bootstrap not hydrated yet → fall back to the static layer so the
-    // map always has some representation of the pipelines toggle.
-    if (rawEntries.length === 0) return this.createPipelinesLayer();
+    // Reuse memoized EnergyPipeline[] data whenever the registry snapshots, routeSet
+    // references, and badge-expiry window are unchanged, avoiding ~1,886-polyline
+    // flatMap, sorting, string-keyed sharedPathCoverCounts, and deck.gl GPU path
+    // re-tessellation on every buildLayers().
+    const nowMs = Date.now();
+    let data = this.cachedEnergyPipelineData;
+    const inputsUnchanged =
+      data !== null &&
+      nowMs <= this.cachedEnergyPipelineBadgeExpiryMs &&
+      gas === this.cachedEnergyPipelineGas &&
+      oil === this.cachedEnergyPipelineOil &&
+      routeSet === this.cachedEnergyPipelineRouteSet;
 
-    const pipelines = rawEntries
-      .map(raw => {
-        const id = typeof raw.id === 'string' ? raw.id : '';
-        if (!id) return null;
-        const start = raw.startPoint;
-        const end = raw.endPoint;
-        if (!start || !end || typeof start.lat !== 'number' || typeof start.lon !== 'number' ||
-            typeof end.lat !== 'number' || typeof end.lon !== 'number') return null;
-        const points: Array<[number, number]> = [[start.lon, start.lat]];
-        if (Array.isArray(raw.waypoints)) {
-          for (const wp of raw.waypoints) {
-            if (wp && typeof wp.lat === 'number' && typeof wp.lon === 'number') {
-              points.push([wp.lon, wp.lat]);
+    if (inputsUnchanged) {
+      if (!this.destroyed) {
+        this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+      }
+      const cachedLayer = this.layerCache.get(energyCacheKey) as PathLayer | undefined;
+      if (cachedLayer && highlightSignature === this.lastEnergyPipelineHighlightSignature) {
+        return cachedLayer;
+      }
+    } else {
+      const rawEntries: RawEntry[] = [
+        ...Object.values(gas?.pipelines ?? {}),
+        ...Object.values(oil?.pipelines ?? {}),
+      ];
+
+      // Bootstrap not hydrated yet → fall back to the static layer so the
+      // map always has some representation of the pipelines toggle.
+      if (rawEntries.length === 0) {
+        this.cachedEnergyPipelineData = null;
+        this.cachedEnergyPipelineGas = null;
+        this.cachedEnergyPipelineOil = null;
+        this.cachedEnergyPipelineRouteSet = null;
+        this.cachedEnergyPipelineBadgeExpiryMs = Infinity;
+        this.layerCache.delete(energyCacheKey);
+        return this.createPipelinesLayer();
+      }
+
+      if (!this.destroyed) {
+        this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+      }
+
+      let nextBadgeExpiryMs = Infinity;
+      const pipelines = rawEntries
+        .map(raw => {
+          const id = typeof raw.id === 'string' ? raw.id : '';
+          if (!id) return null;
+          const start = raw.startPoint;
+          const end = raw.endPoint;
+          if (!start || !end || typeof start.lat !== 'number' || typeof start.lon !== 'number' ||
+              typeof end.lat !== 'number' || typeof end.lon !== 'number') return null;
+          const points: Array<[number, number]> = [[start.lon, start.lat]];
+          if (Array.isArray(raw.waypoints)) {
+            for (const wp of raw.waypoints) {
+              if (wp && typeof wp.lat === 'number' && typeof wp.lon === 'number') {
+                points.push([wp.lon, wp.lat]);
+              }
             }
           }
-        }
-        points.push([end.lon, end.lat]);
-        return {
-          id,
-          name: raw.name || id,
-          operator: raw.operator || '',
-          commodityType: raw.commodityType || 'gas',
-          points,
-          badge: derivePipelinePublicBadge(raw.evidence),
-        };
-      })
-      .filter((p) => p != null);
-    pipelines.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
-    const coverCounts = sharedPathCoverCounts(pipelines.map(p => p.points));
-    const data: EnergyPipeline[] = pipelines.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
-    // Casings draw before every thin line so a widened path never covers a nearby separate pipeline.
-    data.sort((a, b) => b.coveredBy - a.coveredBy);
+          points.push([end.lon, end.lat]);
+          const badge = derivePipelinePublicBadge(raw.evidence, nowMs);
+          const expiryMs = pipelineBadgeExpiryMs(raw.evidence, badge);
+          if (expiryMs < nextBadgeExpiryMs) nextBadgeExpiryMs = expiryMs;
+          return {
+            id,
+            name: raw.name || id,
+            operator: raw.operator || '',
+            commodityType: raw.commodityType || 'gas',
+            points,
+            badge,
+          };
+        })
+        .filter((p) => p != null);
+
+      // Replace the straight start-to-end line with the pipeline's real route where one is
+      // known, and skip GEM-imported copies of curated pipelines present in this snapshot.
+      const routed = resolvePipelineRoutes(pipelines, routeSet);
+      routed.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
+      const coverCounts = sharedPathCoverCounts(routed.map(p => p.points));
+      data = routed.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
+      // Casings draw before every thin line so a widened path never covers a nearby separate pipeline.
+      data.sort((a, b) => b.coveredBy - a.coveredBy);
+
+      this.cachedEnergyPipelineGas = gas;
+      this.cachedEnergyPipelineOil = oil;
+      this.cachedEnergyPipelineRouteSet = routeSet;
+      this.cachedEnergyPipelineBadgeExpiryMs = nextBadgeExpiryMs;
+      this.cachedEnergyPipelineData = data;
+    }
 
     const HIGHLIGHT_COLOR: [number, number, number, number] = [255, 100, 100, 240];
     const badgeColor = (b: PipelinePublicBadge): [number, number, number, number] => {
@@ -2993,10 +3079,10 @@ export class DeckGLMap {
     };
 
     const layer = new PathLayer<EnergyPipeline>({
-      id: cacheKey,
-      data,
+      id: layerId,
+      data: data!,
       getPath: d => d.points,
-      getColor: d => highlightedPipelines.has(d.id) ? HIGHLIGHT_COLOR : badgeColor(d.badge),
+      getColor: d => resolvePipelineSegmentColor(d.id, highlightedPipelines, badgeColor(d.badge), d.approximate, HIGHLIGHT_COLOR),
       getWidth: d => {
         const base = highlightedPipelines.has(d.id) ? 4 : (d.badge === 'offline' || d.badge === 'disputed') ? 3 : 2;
         return base + d.coveredBy * SHARED_PATH_CASING_PX;
@@ -3004,8 +3090,7 @@ export class DeckGLMap {
       widthUnits: 'pixels',
       pickable: true,
       // updateTriggers make DeckGL recompute per-path getColor/getWidth
-      // when the highlight set changes; without this, flashAssets() /
-      // highlightAssets() would have no visible effect on the energy layer.
+      // when the highlight set changes without re-tessellating the stable `data` array.
       updateTriggers: {
         getColor: highlightSignature,
         getWidth: highlightSignature,
@@ -3027,11 +3112,11 @@ export class DeckGLMap {
       }),
     });
 
-    // Intentionally NOT caching this layer: the underlying registries can
-    // update via setCachedPipelineRegistries() when the panel's RPC lands,
-    // and cached layers keyed only on highlightSignature would serve stale
-    // data. With ~25 critical-asset pipelines, rebuild cost per render is
-    // trivial (far cheaper than a stale-data UI bug).
+    // Cached under a dedicated key (separate from createPipelinesLayer's static fallback)
+    // and invalidated whenever gas/oil registry snapshots, routeSet, or highlightSignature
+    // change — and automatically dropped by layerCache.clear() on Deck restart or destroy.
+    this.lastEnergyPipelineHighlightSignature = highlightSignature;
+    this.layerCache.set(energyCacheKey, layer);
     return layer;
   }
 
@@ -3052,6 +3137,7 @@ export class DeckGLMap {
       id?: string; name?: string; operator?: string;
       facilityType?: string; country?: string;
       location?: { lat?: number; lon?: number };
+      cropHalfSizeKm?: number;
       capacityTwh?: number; capacityMb?: number; capacityMtpa?: number;
       evidence?: StorageEvidenceInput;
     }
@@ -3062,6 +3148,7 @@ export class DeckGLMap {
       facilityType: string;
       country: string;
       position: [number, number];
+      cropHalfSizeKm?: number;
       capacityDisplay: string;
       radius: number;
       badge: StoragePublicBadge;
@@ -3101,6 +3188,7 @@ export class DeckGLMap {
         // keep hit targets reasonable at all zoom levels.
         const radius = Math.max(6000, Math.min(26000, 5000 + Math.log(Math.max(cap, 1)) * 5500));
 
+        const cropHalfSizeKm = normalizeCropHalfSizeKm(raw.cropHalfSizeKm);
         return {
           id,
           name: raw.name || id,
@@ -3108,6 +3196,7 @@ export class DeckGLMap {
           facilityType: raw.facilityType || 'unknown',
           country: raw.country || '',
           position: [loc.lon, loc.lat] as [number, number],
+          ...(cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {}),
           capacityDisplay: capDisplay,
           radius,
           badge: deriveStoragePublicBadge(raw.evidence),
@@ -3161,6 +3250,9 @@ export class DeckGLMap {
               country: obj.country,
               capacityDisplay: obj.capacityDisplay,
               badge: obj.badge,
+              lat: obj.position[1],
+              lon: obj.position[0],
+              ...(obj.cropHalfSizeKm !== undefined ? { cropHalfSizeKm: obj.cropHalfSizeKm } : {}),
             },
             x: info.x ?? 0,
             y: info.y ?? 0,
@@ -9717,6 +9809,13 @@ export class DeckGLMap {
     this._unsubscribeEntitlement = null;
     this.stopViewportResume?.();
     this.stopViewportResume = null;
+    this.unsubscribePipelineRoutes?.();
+    this.unsubscribePipelineRoutes = null;
+    this.cachedEnergyPipelineData = null;
+    this.cachedEnergyPipelineGas = null;
+    this.cachedEnergyPipelineOil = null;
+    this.cachedEnergyPipelineRouteSet = null;
+    this.cachedEnergyPipelineBadgeExpiryMs = Infinity;
     window.removeEventListener('theme-changed', this.handleThemeChange);
     window.removeEventListener('map-theme-changed', this.handleMapThemeChange);
     this.tradeReducedMotionMedia?.removeEventListener('change', this.handleTradeMotionPreferenceChange);
