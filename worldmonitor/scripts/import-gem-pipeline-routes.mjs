@@ -285,15 +285,17 @@ function countPolylineHits(lines, decimals) {
  * @param {Array<Array<[number, number]>>} rawLines
  * @param {number} [decimals]
  * @param {boolean} [throughJunctions]
+ * @param {ReadonlySet<string>} [blockedKeys] point keys belonging to another piece of the same
+ *   network; treated as junctions so degree-2 merging never folds across them
  */
-export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = true) {
+export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = true, blockedKeys) {
   const segs = dropRepeatedSegments(rawLines, decimals);
   if (segs.length <= 1) return segs;
 
   /** @type {Map<string, Array<{idx: number, end: 0 | 1}>>} */
   const adj = new Map();
-  /** Keys that appear as an interior vertex of any segment (so endpoints meeting there are junctions, not degree-2 bends). @type {Set<string>} */
-  const interiorKeys = new Set();
+  /** Keys that appear as an interior vertex of any segment (or external junction), so endpoints meeting there are junctions, not degree-2 bends. @type {Set<string>} */
+  const interiorKeys = new Set(blockedKeys);
   const addAdj = (/** @type {string} */ k, /** @type {number} */ idx, /** @type {0 | 1} */ end) => {
     let arr = adj.get(k);
     if (!arr) { arr = []; adj.set(k, arr); }
@@ -389,15 +391,24 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
  * @param {number} [minKm]
  * @param {number} [mergeDecimals]
  * @param {number} [gapGuardKm]
+ * @param {Array<Array<[number, number]>>} [anchorLines] lines of the same network compacted
+ *   apart: they anchor endpoints but are never pruned
+ * @param {number} [networkLineCount] line count of the whole network before any piece was
+ *   merged apart, checked against the density floor
+ * @param {number} [networkTotalKm] total length of the whole deduplicated network (km),
+ *   checked against the length floor
  */
 export function pruneDeadEndStubs(
   lines,
   minKm = DEAD_END_PRUNE_KM,
   mergeDecimals = 5,
   gapGuardKm = DEAD_END_GAP_GUARD_KM,
+  anchorLines = [],
+  networkLineCount = lines.length,
+  networkTotalKm,
 ) {
-  if (lines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
-  const totalKm = lines.reduce((sum, l) => sum + lineLengthKm(l), 0);
+  if (networkLineCount <= DEAD_END_PRUNE_MIN_LINES) return lines;
+  const totalKm = networkTotalKm ?? [...lines, ...anchorLines].reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
   const CELL_DEG = 0.02; // ~2.2 km latitude
@@ -408,6 +419,9 @@ export function pruneDeadEndStubs(
   };
   const latCell = (/** @type {number} */ lat) => Math.floor((lat + 90) / CELL_DEG);
 
+  const anchorKeys = anchorLines.length
+    ? new Set(anchorLines.flat().map((p) => pointKey(p, mergeDecimals)))
+    : undefined;
   let cur = lines;
   for (let pass = 0; pass < 3; pass++) {
     /** @type {Map<string, Array<{li: number, a: [number, number], b: [number, number]}>>} */
@@ -418,8 +432,9 @@ export function pruneDeadEndStubs(
       if (!arr) { arr = []; grid.set(k, arr); }
       arr.push(item);
     };
-    for (let li = 0; li < cur.length; li++) {
-      const l = cur[li];
+    const indexed = [...cur, ...anchorLines];
+    for (let li = 0; li < indexed.length; li++) {
+      const l = indexed[li];
       for (let i = 1; i < l.length; i++) {
         const a = l[i - 1];
         const b = l[i];
@@ -498,24 +513,28 @@ export function pruneDeadEndStubs(
       return anchoredS === anchoredE;
     });
     if (next.length === cur.length || next.length === 0) break;
-    cur = mergeConnectedLines(next, mergeDecimals, false);
+    cur = mergeConnectedLines(next, mergeDecimals, false, anchorKeys);
   }
   return cur;
 }
 
 /**
  * Simplifies every polyline while pinning interior vertices shared with any other polyline
- * at `decimals` precision, so side branches never detach from a simplified trunk.
+ * at `decimals` precision, so side branches never detach from a simplified trunk. Vertices
+ * shared with `otherLines` (drawn alongside but compacted apart) are pinned too.
  * @param {Array<Array<[number, number]>>} lines
  * @param {number} decimals
+ * @param {Array<Array<[number, number]>>} [otherLines]
  */
-function simplifyPreservingJunctions(lines, decimals) {
+function simplifyPreservingJunctions(lines, decimals, otherLines = []) {
   const polylineHits = countPolylineHits(lines, decimals);
+  const otherKeys = new Set(otherLines.flat().map((p) => pointKey(p, decimals)));
   return lines.map((l) => {
     /** @type {Set<number>} */
     const pinned = new Set();
     for (let i = 1; i < l.length - 1; i++) {
-      if ((polylineHits.get(pointKey(l[i], decimals)) ?? 0) >= 2) pinned.add(i);
+      const key = pointKey(l[i], decimals);
+      if ((polylineHits.get(key) ?? 0) >= 2 || otherKeys.has(key)) pinned.add(i);
     }
     return simplifyLine(l, SIMPLIFY_TOLERANCE_DEG, pinned).map(round);
   });
@@ -531,18 +550,36 @@ function simplifyPreservingJunctions(lines, decimals) {
  * 4) Stitch straight continuations through remaining junctions, simplify while pinning shared
  *    junction vertices, round, and deduplicate, then run a final 3-decimal (~111 m) merge pass
  *    to bridge minor station gaps.
+ * A route compacted in pieces passes the other pieces' raw lines as `otherLines`, so a stub that
+ * bridges to another piece is not pruned as a dead end and a vertex where a piece meets them
+ * survives simplification: the pieces stay joined.
  * @param {Array<Array<[number, number]>>} rawLines
+ * @param {Array<Array<[number, number]>>} [otherLines]
  */
-export function compactRouteLines(rawLines) {
+export function compactRouteLines(rawLines, otherLines = []) {
   const split = rawLines.flatMap(splitAntimeridian);
-  const deg2 = mergeConnectedLines(split, 5, false);
+  if (!split.length) return [];
+  const splitAnchors = otherLines.flatMap(splitAntimeridian);
+  const anchorKeys = splitAnchors.length ? new Set(splitAnchors.flat().map((p) => pointKey(p, 5))) : undefined;
+  const deg2 = mergeConnectedLines(split, 5, false, anchorKeys);
   if (!deg2.length) return [];
-  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM);
+  // The density and length floors see the whole route as one compaction of it would,
+  // and degree-2-merged anchors keep an exploded trunk as one polyline while preserving
+  // whole-network junctions on both sides.
+  const whole = splitAnchors.length ? mergeConnectedLines([...split, ...splitAnchors], 5, false) : deg2;
+  const splitKeys = splitAnchors.length && whole.length > DEAD_END_PRUNE_MIN_LINES
+    ? new Set(split.flat().map((p) => pointKey(p, 5)))
+    : undefined;
+  const anchors = splitKeys ? mergeConnectedLines(splitAnchors, 5, false, splitKeys) : [];
+  const wholeTotalKm = whole.length > DEAD_END_PRUNE_MIN_LINES
+    ? whole.reduce((sum, l) => sum + lineLengthKm(l), 0)
+    : 0;
+  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM, anchors, whole.length, wholeTotalKm);
   const stitched = mergeConnectedLines(pruned, 5, true);
-  const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5));
+  const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5, otherLines));
   if (!pass1.length) return [];
   return dropRepeatedSegments(
-    simplifyPreservingJunctions(mergeConnectedLines(pass1, COORD_DECIMALS, true), COORD_DECIMALS),
+    simplifyPreservingJunctions(mergeConnectedLines(pass1, COORD_DECIMALS, true), COORD_DECIMALS, otherLines),
   );
 }
 
@@ -640,7 +677,7 @@ export function matchRoutes(features, registry, overrides = {}) {
     push(byProject, String(p.ProjectID ?? ''), f);
   }
 
-  /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>}>} */
+  /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>, sections?: Record<string, {start: number, end: number, accuracy: string}>}>} */
   const routes = {};
   const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, overrideTooFar: 0, duplicateOfCurated: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
   /** @type {string[]} */
@@ -689,7 +726,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       pool = [scored[0].f];
     }
 
-    const rawLines = pool.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
+    const rawLines = usableLines(pool);
     if (!rawLines.length) { stats.noNameMatch++; unmatched.push(entry.id); continue; }
     if (!override || !override.length) {
       nameMatchedProject.set(entry.id, String(pool[0].properties?.ProjectID ?? ''));
@@ -718,10 +755,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       }
     }
 
-    const grades = pool.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? '')));
-    const known = grades.filter((g) => g >= 0);
-    const accuracy = known.length ? ACCURACY_ORDER[Math.min(...known)] : 'unknown';
-    routes[entry.id] = { accuracy, lines };
+    routes[entry.id] = { accuracy: worstAccuracy(pool), lines };
     stats.matched++;
     if (override && override.length) {
       stats.viaOverride++;
@@ -739,18 +773,20 @@ export function matchRoutes(features, registry, overrides = {}) {
   // the same project. With routes both would draw on identical geometry, so the GEM copy is
   // recorded as a duplicate of the curated entry (whose route was published) and the map draws
   // only the curated one. A GEM segment that is part of a curated multi-segment route (one
-  // Druzhba section, say) is treated the same way: the curated route already draws it.
-  /** @type {Map<string, string>} */
-  const curatedOwner = new Map();
+  // Druzhba section, say) is treated the same way: the curated route already draws it. A
+  // project several curated routes list (the trunk Druzhba north and south share) is recorded
+  // as a duplicate of the first of them.
+  /** @type {Map<string, string[]>} ProjectID -> curated routes that list it, in registry order */
+  const curatedOwners = new Map();
   for (const entry of registry) {
     const ids = overrideSpec(overrides[entry.id], entry.id)?.projects;
     if (!ids || !routes[entry.id]) continue;
-    for (const pid of ids) if (!curatedOwner.has(pid)) curatedOwner.set(pid, entry.id);
+    for (const pid of ids) curatedOwners.set(pid, [...(curatedOwners.get(pid) ?? []), entry.id]);
   }
   /** @type {Record<string, string>} */
   const duplicates = {};
   for (const [id, pid] of nameMatchedProject) {
-    const owner = curatedOwner.get(pid);
+    const owner = curatedOwners.get(pid)?.[0];
     if (!owner || owner === id) continue;
     duplicates[id] = owner;
     if (routes[id]) {
@@ -759,7 +795,72 @@ export function matchRoutes(features, registry, overrides = {}) {
     }
     stats.duplicateOfCurated++;
   }
-  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates };
+
+  /** @type {Map<string, Map<string, string>>} owner -> section registry id -> ProjectID */
+  const sectionsByOwner = new Map();
+  /** @type {Map<string, number>} */
+  const duplicatesPerProject = new Map();
+  for (const id of Object.keys(duplicates)) {
+    const pid = /** @type {string} */ (nameMatchedProject.get(id));
+    duplicatesPerProject.set(pid, (duplicatesPerProject.get(pid) ?? 0) + 1);
+  }
+  // A section is marked on every curated route that lists its project, so each of them can
+  // skip its lines when the map draws the section on its own.
+  for (const id of Object.keys(duplicates)) {
+    const pid = /** @type {string} */ (nameMatchedProject.get(id));
+    if (duplicatesPerProject.get(pid) !== 1) continue;
+    for (const owner of curatedOwners.get(pid) ?? []) {
+      const projects = overrideSpec(overrides[owner], owner)?.projects ?? [];
+      if (projects.length < 2) continue;
+      const sections = sectionsByOwner.get(owner) ?? new Map();
+      sections.set(id, pid);
+      sectionsByOwner.set(owner, sections);
+    }
+  }
+  const featuresOf = (/** @type {string[]} */ pids) => pids.flatMap((pid) => byProject.get(pid) ?? []);
+  for (const [owner, sections] of sectionsByOwner) {
+    const spec = /** @type {{projects: string[], toleranceKm: number}} */ (overrideSpec(overrides[owner], owner));
+    const sectionPids = new Set(sections.values());
+    const rawOf = (/** @type {string} */ pid) => usableLines(featuresOf([pid]));
+    const linesOutside = (/** @type {string[]} */ pids) => spec.projects.filter((pid) => !pids.includes(pid)).flatMap(rawOf);
+    const restPids = spec.projects.filter((pid) => !sectionPids.has(pid));
+    let lines = compactRouteLines(restPids.flatMap(rawOf), linesOutside(restPids));
+    /** @type {Record<string, {start: number, end: number, accuracy: string}>} */
+    const ranges = {};
+    for (const [id, pid] of sections) {
+      const features = featuresOf([pid]);
+      const merged = dropRepeatedSegments([...lines, ...compactRouteLines(usableLines(features), linesOutside([pid]))]);
+      if (merged.length === lines.length) continue;
+      ranges[id] = { start: lines.length, end: merged.length, accuracy: worstAccuracy(features) };
+      lines = merged;
+    }
+    const entry = registry.find((e) => e.id === owner);
+    if (!Object.keys(ranges).length || routeReachKm(lines, entry.startPoint, entry.endPoint) > spec.toleranceKm) continue;
+    routes[owner] = { ...routes[owner], lines, sections: ranges };
+  }
+  // A section marked on some of its curated routes but not all: when it splits out, the map
+  // skips it only on the routes that mark it, so the others draw it a second time.
+  /** @type {Record<string, string[]>} section registry id -> curated routes without its range */
+  const sectionsNotMarked = {};
+  const sectionIds = new Set([...sectionsByOwner.values()].flatMap((sections) => [...sections.keys()]));
+  for (const id of sectionIds) {
+    const owners = [...sectionsByOwner].filter(([, sections]) => sections.has(id)).map(([owner]) => owner);
+    if (!owners.some((owner) => routes[owner]?.sections?.[id])) continue;
+    const missing = owners.filter((owner) => !routes[owner]?.sections?.[id]);
+    if (missing.length) sectionsNotMarked[id] = missing;
+  }
+  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates, sectionsNotMarked };
+}
+
+/** @param {any[]} features */
+function usableLines(features) {
+  return features.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
+}
+
+/** @param {any[]} features */
+function worstAccuracy(features) {
+  const known = features.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? ''))).filter((g) => g >= 0);
+  return known.length ? ACCURACY_ORDER[Math.min(...known)] : 'unknown';
 }
 
 /**
@@ -792,7 +893,7 @@ function main() {
   const registry = Object.values(JSON.parse(readFileSync(resolvePath(here, `data/pipelines-${fuel}.json`), 'utf8')).pipelines);
   const overrides = loadRouteOverrides(resolvePath(here, 'data/pipeline-route-map.json'), fuel);
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
-  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates, sectionsNotMarked } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
 
   const byGrade = {};
@@ -800,6 +901,7 @@ function main() {
   console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
   if (Object.keys(incompleteOverrides).length) console.error(`Mapped ProjectIDs missing from this release (pipeline left on its straight line): ${JSON.stringify(incompleteOverrides)}`);
   if (Object.keys(overridesTooFar).length) console.error(`Curated routes too far from the registry end points (km; pipeline left on its straight line): ${JSON.stringify(overridesTooFar)}`);
+  if (Object.keys(sectionsNotMarked).length) console.error(`Sections shared by curated routes but not marked on all of them (the map would draw them twice when they split out): ${JSON.stringify(sectionsNotMarked)}`);
   if (Object.keys(duplicates).length) console.error(`Duplicates of curated entries, not drawn (${Object.keys(duplicates).length}): ${JSON.stringify(duplicates)}`);
   if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
   console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);

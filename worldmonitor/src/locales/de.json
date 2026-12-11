@@ -612,7 +612,8 @@
         "outages": "Internetausfälle umschalten",
         "tradeRoutes": "Handelsrouten umschalten",
         "canadaRoads": "Overlay für kanadische Straßen umschalten",
-        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten"
+        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten",
+        "cyberIncidents": "Cyber-Vorfälle umschalten"
       },
       "view": {
         "dark": "Zum Dunkelmodus wechseln",
@@ -1113,7 +1114,7 @@
         "techHQs": "Tech-Zentralen",
         "accelerators": "Accelerators",
         "cloudRegions": "Cloud-Regionen",
-        "aiDataCenters": "KI-Rechenzentren",
+        "aiDataCenters": "Rechenzentren",
         "underseaCables": "Unterseekabel",
         "internetOutages": "Internet-Störungen",
         "cyberThreats": "Cyber-Bedrohungen",
@@ -1174,7 +1175,8 @@
         "fuelShortages": "Treibstoffmangel",
         "liveTankers": "Live-Tankerpositionen",
         "hormuzBypass": "Hormus-Umgehung STS",
-        "aiLabs": "AI-Forschungslabore"
+        "aiLabs": "AI-Forschungslabore",
+        "cyberIncidents": "Cyber-Vorfälle"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1194,7 +1196,6 @@
         "protestsCount": "{{count}} Proteste",
         "techHQsCount": "{{count}} Tech-Zentralen",
         "techEventsCount": "{{count}} Tech-Events",
-        "dataCentersCount": "{{count}} Rechenzentren",
         "underseaCable": "Unterseekabel",
         "pipeline": "Pipeline",
         "conflictZone": "Konfliktzone",
@@ -1325,7 +1326,7 @@
           "techHQs": "Hauptsitze großer Technologieunternehmen",
           "techAccelerators": "Y Combinator, Techstars, 500 Startup-Standorte",
           "infraCables": "Wichtige Unterwasser-Glasfaserkabel (Internet-Backbone)",
-          "infraDatacenters": "KI-Rechencluster >=10.000 GPUs",
+          "infraDatacenters": "AI-Campus mit mindestens 10.000 GPUs als violette Kreise, skaliert nach Leistung. Die WebGL-Karte zeigt auch alle anderen Rechenzentren, für die wir Standortdaten haben",
           "infraOutages": "Internetausfälle und Dienstunterbrechungen",
           "naturalEventsTech": "Erdbeben, Stürme, Brände (kann Rechenzentren beeinträchtigen)",
           "weatherAlerts": "Offizielle Unwetterwarnungen nationaler Wetterdienste (NWS, ECCC, WMO SWIC)",
@@ -1354,7 +1355,6 @@
           "militaryActivity": "Live-Verfolgung von Militärflugzeugen und Schiffen",
           "infraCablesFull": "Wichtige Unterwasser-Glasfaserkabel (20 Backbone-Strecken)",
           "infraPipelinesFull": "Öl-/Gaspipelines (Nord Stream, TAPI usw.)",
-          "infraDatacentersFull": "Nur KI-Rechencluster >=10.000 GPUs",
           "transportShipping": "Live-Schiffspositionen von Schiffstranspondern",
           "transportDelays": "Verspätungen am Flughafen und Bodenstopps (FAA)",
           "naturalEventsFull": "Erdbeben (USGS) + Stürme, Brände, Vulkane, Überschwemmungen (NASA EONET)",
@@ -1379,7 +1379,9 @@
           "notamAirspace": "Temporäre Flugbeschränkungen und beschränkter, Gefahren- und verbotener Luftraum aus FAA-NOTAMs, derzeit gültig oder innerhalb von 24 Stunden beginnend",
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
           "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
-          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore"
+          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore",
+          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen.",
+          "dataCenters": "Alle Rechenzentren, für die wir einen Standort haben. Lila Kreise sind KI-Campus von Epoch AI und CNAS; blaue Punkte stammen von OpenStreetMap-Freiwilligen und dem PNNL 2026-Datensatz (Standorte und IT-Leistung von 451 Research by S&P Global). Größere Kreise bedeuten mehr Leistung (IT-Leistung für kartierte Standorte, Anlagenleistung für KI-Campus); ein KI-Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die Abdeckung ist nach Land ungleichmäßig."
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
@@ -2872,7 +2874,7 @@
       "footer": {
         "updated": "Aktualisiert {{time}}",
         "dataset": "Datensatz {{date}}",
-        "source": "Quelle: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Quelle: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} neu",
@@ -3797,7 +3799,11 @@
         "sourceDate": "Veröffentlichungsdatum der Quelle",
         "metadataReviewedAt": "Metadaten geprüft",
         "firstOperationalDate": "Erstinbetriebnahme (Datensatz)",
-        "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen."
+        "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen.",
+        "leadSponsor": "Leitender Sponsor (Sovereign AI Index)",
+        "budget": "Gemeldetes Projektbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-Datensatz"
       },
       "status": {
         "existing": "BETRIEBSFÄHIG",
@@ -3811,20 +3817,16 @@
       "sector": "SEKTOR",
       "attribution": "Daten: Epoch AI GPU-Cluster",
       "chips": "Chips",
-      "cluster": {
-        "title": "{{count}} Rechenzentren",
-        "totalChips": "GESAMT-CHIPS",
-        "totalPower": "GESAMTLEISTUNG",
-        "operational": "BETRIEBSFÄHIG",
-        "planned": "GEPLANT",
-        "moreDataCenters": "+ {{count}} weitere Rechenzentren",
-        "sampledSites": "Stichprobenartige Anzeige von {{count}} Standorten."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Öffentlich",
         "publicPrivate": "Öffentlich/Privat"
-      }
+      },
+      "attributionSovereign": "Daten: CNAS Sovereign AI Index",
+      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Daten: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Daten: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-ÄQUIVALENTE (GESCHÄTZT)"
     },
     "startupHub": {
       "tiers": {
@@ -4514,6 +4516,33 @@
       "parent": "ÜBERGEORDNET",
       "focusAreas": "SCHWERPUNKTBEREICHE",
       "labsCount": "{{count}} LABORE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Gemeldete Cyber-Angriffe in {{country}}",
+      "kinds": {
+        "breach": "Datenleck",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-Angriff",
+        "intrusion": "Systemeinbruch",
+        "other": "Cyber-Angriff"
+      },
+      "firstReported": "Erstmals gemeldet",
+      "lastReported": "Zuletzt gemeldet",
+      "sources": "Quellen-Schlagzeilen",
+      "countryLevel": "Diesem Marker ist keine einzelne Organisation zugeordnet.",
+      "method": "Ein Sprachmodell hat das Opfer und die Angriffsart aus diesen Schlagzeilen und deren Zusammenfassungen extrahiert. Der Marker wird im Land des Opfers positioniert, nicht unter einer Adresse."
+    },
+    "allDataCenter": {
+      "title": "Rechenzentrum",
+      "unnamed": "Namenloses Rechenzentrum",
+      "operator": "BETREIBER",
+      "country": "LAND",
+      "itPower": "IT-LEISTUNG",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartografiert von OpenStreetMap-Freiwilligen. Die Abdeckung ist nach Land ungleichmäßig, und ein Eintrag hier sagt nichts über den Inhalt aus.",
+      "note451": "Standort aus einem Forschungsdatensatz; hat keinen Namen. Die Abdeckung ist nach Land ungleichmäßig.",
+      "viewOnOsm": "Auf OpenStreetMap anzeigen",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -5259,6 +5288,22 @@
           "0": "Ebene Naturereignisse",
           "1": "Ebene Wetterwarnungen",
           "2": "Ebene Klimaanomalien"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberlage",
+        "purpose": "Markiert jedes Land, in dem eine Organisation in den letzten 7 Tagen als Angriffsopfer gemeldet wurde: Datenlecks, Ransomware, DDoS-Angriffe und Systemeinbrüche. Eine Markierung kennzeichnet das Opfer, niemals den Angreifer.",
+        "source": "Schlagzeilen aus der World Monitor-Nachrichtenübersicht, klassifiziert als Cyber. Ein Sprachmodell identifiziert das Opfer, sein Land und die Angriffsart; jede Markierung verlinkt die Schlagzeilen, aus denen sie stammt.",
+        "freshness": "Alle 30 Minuten aus der aktuellen Nachrichtenübersicht extrahiert. Ein Vorfall bleibt 7 Tage nach seiner letzten Meldung bestehen.",
+        "confidence": "Gut geeignet, um zu sehen, welche Organisationen und Länder in den Nachrichten als Opfer vorkommen. Ein Bericht wird nur behalten, wenn das benannte Opfer in der Schlagzeile oder ihrer Zusammenfassung erscheint.",
+        "limitations": {
+          "0": "Eine Markierung sitzt im Land des Opfers, versetzt, damit mehrere passen. Ihre Position im Land hat keine Bedeutung.",
+          "1": "Die Abdeckung folgt den Nachrichten-Feeds: Ein Angriff ohne Schlagzeile in der Übersicht wird nicht angezeigt, und eine unbestätigte Behauptung bleibt bis zum Ende ihres Zeitfensters.",
+          "2": "Ein Bericht, der keine Organisation nennt, wird als eine Markierung auf Länderebene angezeigt."
+        },
+        "related": {
+          "0": "Cyber-Bedrohungen-Ebene",
+          "1": "Nachrichten-Panel Cybersicherheit"
         }
       }
     },

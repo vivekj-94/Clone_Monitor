@@ -10,6 +10,17 @@ export interface PipelineRoute {
   accuracy: string;
   /** One or more polylines of [lon, lat]. */
   lines: Array<Array<[number, number]>>;
+  /**
+   * For a curated multi-segment route: registry id of a GEM-imported section -> the slice of
+   * `lines` (start inclusive, end exclusive) that section's own project draws, and its grade.
+   */
+  sections?: Record<string, PipelineRouteSection>;
+}
+
+export interface PipelineRouteSection {
+  start: number;
+  end: number;
+  accuracy: string;
 }
 
 export interface PipelineRouteSet {
@@ -174,20 +185,51 @@ export function isApproximateRoute(accuracy: string): boolean {
 /**
  * Replaces straight endpoint-to-endpoint lines with real multi-polyline routes where known,
  * and omits GEM-imported duplicate copies of curated pipelines when the curated entry is
- * present in the same registry snapshot.
+ * present in the same registry snapshot. A duplicate that is one section of a curated
+ * multi-segment route and carries a different badge from it is drawn on that section's lines
+ * under its own id and badge, and the curated route skips those lines. A section shared by
+ * several curated routes (the trunk Druzhba north and south both start on) is drawn on its own
+ * when its badge differs from any of them, and then every one of them skips it.
  */
-export function resolvePipelineRoutes<T extends { id: string; points: Array<[number, number]> }>(
+export function resolvePipelineRoutes<T extends { id: string; points: Array<[number, number]>; badge?: string }>(
   pipelines: readonly T[],
   routeSet: PipelineRouteSet | null,
 ): Array<T & { approximate: boolean }> {
   if (!routeSet) {
     return pipelines.map((p) => ({ ...p, approximate: false }));
   }
-  const drawnIds = new Set(pipelines.map((p) => p.id));
+  const byId = new Map(pipelines.map((p) => [p.id, p]));
+  const ownSectionRoutes = new Map<string, PipelineRoute>();
+  const sectionsDrawnSeparately = new Map<string, PipelineRouteSection[]>();
+  /** Section id -> the curated routes in this snapshot whose `sections` mark it. */
+  const sectionOwners = new Map<string, Array<{ id: string; badge?: string; section: PipelineRouteSection }>>();
+  for (const p of pipelines) {
+    for (const [sectionId, section] of Object.entries(routeSet.routes[p.id]?.sections ?? {})) {
+      sectionOwners.set(sectionId, [...(sectionOwners.get(sectionId) ?? []), { id: p.id, badge: p.badge, section }]);
+    }
+  }
+  for (const p of pipelines) {
+    const curatedId = routeSet.duplicates[p.id];
+    if (!curatedId) continue;
+    const curatedRoute = routeSet.routes[curatedId];
+    const section = curatedRoute?.sections?.[p.id];
+    const owners = sectionOwners.get(p.id) ?? [];
+    if (!byId.has(curatedId) || !curatedRoute || !section || owners.every((o) => o.badge === p.badge)) continue;
+    ownSectionRoutes.set(p.id, { accuracy: section.accuracy, lines: curatedRoute.lines.slice(section.start, section.end) });
+    for (const o of owners) sectionsDrawnSeparately.set(o.id, [...(sectionsDrawnSeparately.get(o.id) ?? []), o.section]);
+  }
   return pipelines.flatMap((p) => {
     const curatedId = routeSet.duplicates[p.id];
-    if (curatedId && drawnIds.has(curatedId)) return [];
-    return withRoute(p, routeSet.routes[p.id]);
+    if (curatedId && byId.has(curatedId)) {
+      const own = ownSectionRoutes.get(p.id);
+      return own ? withRoute(p, own) : [];
+    }
+    const route = routeSet.routes[p.id];
+    const split = sectionsDrawnSeparately.get(p.id);
+    if (!route || !split) return withRoute(p, route);
+    const lines = route.lines.filter((_, i) => !split.some((s) => i >= s.start && i < s.end));
+    if (!lines.length) return [];
+    return withRoute(p, { ...route, lines });
   });
 }
 

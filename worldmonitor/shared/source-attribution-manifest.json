@@ -2075,8 +2075,8 @@
       "provider": "U.S. Bureau of Economic Analysis (BEA)",
       "kind": "structured",
       "observed": true,
-      "license": "U.S. government public-domain release schedule",
-      "attribution": "U.S. Bureau of Economic Analysis news release schedule.",
+      "license": "U.S. government public-domain data",
+      "attribution": "U.S. Bureau of Economic Analysis news release schedule and GDP vintage history.",
       "status": "reviewed",
       "references": [
         {
@@ -2612,6 +2612,20 @@
       "references": [
         {
           "path": "scripts/seed-security-advisories.mjs"
+        }
+      ]
+    },
+    {
+      "host": "bdm.insee.fr",
+      "provider": "Insee",
+      "kind": "structured",
+      "observed": true,
+      "license": "French Open Licence 2.0 (Insee reuse terms, reviewed 2026-12-11)",
+      "attribution": "Credit Insee, link the BDM IPC-PM-2015 data and identify the last publisher update when known.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/insee.mjs"
         }
       ]
     },
@@ -4318,6 +4332,20 @@
       ]
     },
     {
+      "host": "databreaches.net",
+      "provider": "databreaches.net",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit databreaches.net and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "datacatalogfiles.worldbank.org",
       "provider": "World Bank Open Data",
       "kind": "structured",
@@ -4776,6 +4804,26 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "doi.org",
+      "provider": "doi.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
         }
       ]
     },
@@ -5534,6 +5582,20 @@
       "references": [
         {
           "path": "scripts/_global-tender-feeds.mjs"
+        }
+      ]
+    },
+    {
+      "host": "epoch.ai",
+      "provider": "epoch.ai",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)",
+      "attribution": "Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
         }
       ]
     },
@@ -7648,6 +7710,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "interactives.cnas.org",
+      "provider": "interactives.cnas.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose",
+      "attribution": "Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
         }
       ]
     },
@@ -11542,6 +11618,20 @@
       ]
     },
     {
+      "host": "qlever.dev",
+      "provider": "OpenStreetMap (via QLever)",
+      "kind": "structured",
+      "observed": true,
+      "license": "ODbL 1.0; credit \"© OpenStreetMap contributors\" and link https://www.openstreetmap.org/copyright",
+      "attribution": "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        }
+      ]
+    },
+    {
       "host": "query.sse.com.cn",
       "provider": "query.sse.com.cn",
       "kind": "structured",
@@ -12411,6 +12501,20 @@
       ]
     },
     {
+      "host": "sanctionslist.fcdo.gov.uk",
+      "provider": "UK FCDO (UK Sanctions List)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UK Crown copyright / OGL v3.0; verify before redistribution.",
+      "attribution": "UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_uk-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "sanctionslistservice.ofac.treas.gov",
       "provider": "sanctionslistservice.ofac.treas.gov",
       "kind": "structured",
@@ -12529,6 +12633,20 @@
       "references": [
         {
           "path": "scripts/build-agent-skills-index.mjs"
+        }
+      ]
+    },
+    {
+      "host": "scsanctions.un.org",
+      "provider": "UN Security Council (Consolidated Sanctions)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UN website terms of use; public SC consolidated XML.",
+      "attribution": "UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_un-sanctions.mjs"
         }
       ]
     },
@@ -14594,6 +14712,20 @@
       ]
     },
     {
+      "host": "therecord.media",
+      "provider": "therecord.media",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit therecord.media and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "thescoop.co",
       "provider": "thescoop.co",
       "kind": "feed",
@@ -15691,6 +15823,20 @@
       "references": [
         {
           "path": "shared/pinned-webcams.ts"
+        }
+      ]
+    },
+    {
+      "host": "webgate.ec.europa.eu",
+      "provider": "European Commission (EU FSF sanctions)",
+      "kind": "structured",
+      "observed": true,
+      "license": "EU reuse notice (2011/833/EU); public EU FSF XML.",
+      "attribution": "European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_eu-sanctions.mjs"
         }
       ]
     },
@@ -16805,6 +16951,20 @@
       ]
     },
     {
+      "host": "www.bleepingcomputer.com",
+      "provider": "www.bleepingcomputer.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.bleepingcomputer.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.bloomberg.com",
       "provider": "Bloomberg",
       "kind": "feed",
@@ -17459,6 +17619,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.cumhuriyet.com.tr and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.cyber.gov.au",
+      "provider": "www.cyber.gov.au",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.cyber.gov.au and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -20739,7 +20913,19 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
+          "path": "src/components/PipelineStatusPanel.ts"
+        },
+        {
           "path": "src/components/StorageFacilityMapPanel.ts"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
         }
       ]
     },
@@ -23224,6 +23410,9 @@
           "path": "scripts/seo-indexnow-submit.mjs"
         },
         {
+          "path": "scripts/shared/rss-host-headers.cjs"
+        },
+        {
           "path": "scripts/syndication-candidates.mjs"
         },
         {
@@ -23729,6 +23918,20 @@
       "references": [
         {
           "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
+      "host": "zenodo.org",
+      "provider": "PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier",
+      "attribution": "Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
         }
       ]
     },

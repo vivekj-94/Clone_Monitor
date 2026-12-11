@@ -130,6 +130,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "Keep step timestamps and recipient email as billing evidence",
   },
   {
+    target: "dunningEmailPayloads",
+    action: "delete",
+    notes: "Pending dunning email retry payloads; cleared on send or account deletion",
+  },
+  {
     target: "customers",
     action: "anonymize",
     notes: "Keep dodoCustomerId and contact email; tombstone userId",
@@ -238,6 +243,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "No userId index; broadcast pick rows are not the account record",
   },
   {
+    target: "pendingResendContactDeletes",
+    action: "skip",
+    notes: "Ephemeral queue of normalized emails awaiting Resend contact deletion (waitlist erasure and broadcast-race compensation); each row is deleted as soon as deleteResendContactForErasure succeeds so plaintext addresses do not linger in _scheduled_functions",
+  },
+  {
     target: "redis:entitlements",
     action: "delete",
     notes: "entitlements:{env}:{userId}",
@@ -283,6 +293,13 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     target: "clerk.users",
     action: "delete",
     notes: "Backend Users API; 404 is success",
+  },
+  {
+    target: "resend.contacts",
+    action: "delete",
+    notes: "Contact a broadcast wave created for the verified account email (#12311); 404 is success. "
+      + "Webhook deletions have no verified address: batches:completeEmailKeyedErasure does it. "
+      + "Waitlist-only people: batches:eraseWaitlistEmail",
   },
   {
     target: "dodo.subscriptions",

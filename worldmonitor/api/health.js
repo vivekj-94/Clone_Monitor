@@ -485,6 +485,9 @@ const STANDALONE_KEYS = {
   // panel and map layer through the on-demand bootstrap URL.
   crossBorderArrivals: BOOTSTRAP_CACHE_KEYS.crossBorderArrivals,
   gridDisruptionClock: BOOTSTRAP_CACHE_KEYS.gridDisruptionClock,
+  // Seeded by seed-cyber-incidents (#12333); read by the Cyber Incidents map
+  // layer through the on-demand bootstrap URL.
+  cyberIncidents: BOOTSTRAP_CACHE_KEYS.cyberIncidents,
   canadaAlertsAbSource: 'alerts:canada:alberta-aea:v1',
   canadaAlertsBcSource: 'alerts:canada:bc-evacuation:v1',
   canadaAlertsSkSource: 'alerts:canada:saskalert:v1',
@@ -679,6 +682,7 @@ const STANDALONE_KEYS = {
   foodPricesStatcan: 'economic:food-prices:statcan:v1',
   foodPricesIbge: 'economic:food-prices:ibge:v1',
   foodPricesGastat: 'economic:food-prices:gastat:v1',
+  foodPricesInsee: 'economic:food-prices:insee:v1',
 
   worldCpiImf:           'seed-meta:economic:world-cpi-imf',
   worldCpiEurostat:      'seed-meta:economic:world-cpi-eurostat',
@@ -919,9 +923,9 @@ const STANDALONE_KEYS = {
 
 const FIVE_FACTOR_SCORECARD_READ_MODEL_KEY = 'scorecard:five-factor:v1:read-model';
 
-// Source keys written by scripts/seed-sanctions-pressure.mjs: OFAC and SEMA feed
-// pressure; the CSL and US restricted-party lists feed screening and changes.
-const SANCTIONS_PRESSURE_SOURCES = ['SDN', 'CONSOLIDATED', 'sema-ca'];
+// Source keys written by scripts/seed-sanctions-pressure.mjs: OFAC, EU, UK, UN
+// and SEMA feed pressure; the CSL and US restricted-party lists feed screening and changes.
+const SANCTIONS_PRESSURE_SOURCES = ['SDN', 'CONSOLIDATED', 'eu-fsf', 'uk-fcdo', 'un-sc', 'sema-ca'];
 const SANCTIONS_ALL_SOURCES = [
   ...SANCTIONS_PRESSURE_SOURCES,
   'CSL-EL', 'CSL-DPL', 'CSL-UVL', 'CSL-MEU', 'CSL-DTC', 'CSL-ACN',
@@ -966,6 +970,14 @@ const SEED_META = {
     key: 'seed-meta:maritime:ukmto-incidents', maxStaleMin: 75,
     activationKey: 'seed-activated:maritime:ukmto-incidents',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9831, activationKey: 'seed-activated:maritime:ukmto-incidents' },
+  },
+  // scripts/seed-cyber-incidents.mjs runs every 30min in seed-bundle-derived-signals;
+  // 90min = 3x the interval. The seeder publishes nothing when every LLM
+  // extraction call fails, so a dead extraction reads STALE_SEED here.
+  cyberIncidents: {
+    key: 'seed-meta:cyber:incidents', maxStaleMin: 90,
+    activationKey: 'seed-activated:cyber:incidents',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12333, activationKey: 'seed-activated:cyber:incidents' },
   },
   // scripts/seed-conflict-intel.mjs cron runs every 15min, while HAPI is gated
   // to one bulk refresh every 2h. Bounded above by
@@ -2038,7 +2050,7 @@ const SEED_META = {
     sourceFailure: {
       ...SANCTIONS_SOURCE_FAILURE,
       sources: SANCTIONS_PRESSURE_SOURCES,
-      failureCodePattern: /^(OFAC|SEMA)_INGEST_FAILED$/,
+      failureCodePattern: /^(OFAC|EU|UK|UN|SEMA)_INGEST_FAILED$/,
     },
   },
   crossSourceSignals:  { key: 'seed-meta:intelligence:cross-source-signals',  maxStaleMin: 30 }, // 15min cron; 30min = 2x interval
@@ -2049,7 +2061,7 @@ const SEED_META = {
     sourceFailure: {
       ...SANCTIONS_SOURCE_FAILURE,
       sources: SANCTIONS_ALL_SOURCES,
-      failureCodePattern: /^(OFAC|SEMA|CSL|URP)_INGEST_FAILED$/,
+      failureCodePattern: /^(OFAC|EU|UK|UN|SEMA|CSL|URP)_INGEST_FAILED$/,
     },
   },
   sanctionsChanges: {
@@ -2512,6 +2524,12 @@ const SEED_META = {
     maxStaleMin: 64800,
     activationKey: 'seed-activated:economic:food-prices-gastat',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 11558, activationKey: 'seed-activated:economic:food-prices-gastat' },
+  },
+  foodPricesInsee: {
+    key: 'seed-meta:economic:food-prices-insee',
+    maxStaleMin: 64800,
+    activationKey: 'seed-activated:economic:food-prices-insee',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12060, activationKey: 'seed-activated:economic:food-prices-insee' },
   },
   worldCpiImf: {
     key: 'seed-meta:economic:world-cpi-imf',
@@ -3211,7 +3229,7 @@ const ON_DEMAND_KEYS = new Set([
   'foodPricesFewssd', 'foodPricesFewsss', 'foodPricesFewsye', 'foodPricesFewsht',
   'foodPricesTwmoa', 'foodPricesGeostat', 'foodPricesPricecatcher', 'foodPricesMcba',
   'foodPricesCso', 'foodPricesStatec', 'foodPricesFoagfruit', 'foodPricesFoagegg', 'foodPricesFoagmilk',
-  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat',
+  'foodPricesCsblv', 'foodPricesMakstat', 'foodPricesOdepa', 'foodPricesStatcan', 'foodPricesIbge', 'foodPricesGastat', 'foodPricesInsee',
   'regionalEnergyPgcb',
   'regionalEnergyPetrobangla',
   'regionalEnergyNiso',
@@ -3269,6 +3287,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
   'ukmtoIncidents',
+  'cyberIncidents',
   'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
@@ -3534,6 +3553,7 @@ const ACTIVATION_MARKERS = {
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
+  cyberIncidents: SEED_META.cyberIncidents.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
@@ -3627,6 +3647,7 @@ const ACTIVATION_MARKERS = {
   foodPricesStatcan: SEED_META.foodPricesStatcan.activationKey,
   foodPricesIbge: SEED_META.foodPricesIbge.activationKey,
   foodPricesGastat: SEED_META.foodPricesGastat.activationKey,
+  foodPricesInsee: SEED_META.foodPricesInsee.activationKey,
 
   torontoTfs: SEED_META.torontoTfs.activationKey,
   torontoTps: SEED_META.torontoTps.activationKey,
@@ -4052,6 +4073,8 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
+  // A week with no reported attack publishes {incidents: []} (zeroIsValid).
+  'cyberIncidents',
   ...EMPTY_DATA_OK_KEYS,
   'sanctionsChanges',
   'forecastArchive',
