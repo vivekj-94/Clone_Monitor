@@ -39,7 +39,7 @@ import { chokepointPanelViewSchema, conflictPanelViewSchema, disasterPanelViewSc
 import { isSharedRestCounter, readDailyAllowance, reserveQuota, resolveDailyLimit, type McpBudget } from './quota';
 import { reserveFreeAccountAllowance } from './free-account-allowance';
 import { buildMcpStructuredDenial, buildMcpToolResultRefusal, type McpDenial } from './upgrade';
-import { CHATGPT_HIDDEN_TOOLS, isChatGptHost } from './host-policy';
+import { hostPolicyForRequest } from './host-policy';
 import { pointerOnlyNewsResult } from './chatgpt-news';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
 import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
@@ -55,6 +55,7 @@ import {
 } from './checkout';
 import { filterConflictPanelEvents, isOrdinaryMarketDefault, presentConflictEvents, presentDefaultMarketData, projectConflictSourceObservation } from './registry/cache-tools';
 import { isQuotaExemptMetadataTool, toolAccess, toolWeight, TOOL_ALIASES, TOOL_REGISTRY } from './registry/index';
+import { selectOperation } from './registry/_operation-groups';
 import { rpcError, rpcOk, withMcpNoStore } from './rpc';
 import { McpSourceUnavailableError } from './source-unavailable';
 import { buildSpokenEnvelope, recordStaleFreshnessKeys, spokenLanguageOf } from './spoken';
@@ -649,11 +650,9 @@ export async function dispatchToolsCall(
   if (!p || typeof p.name !== 'string') {
     return rpcError(id, -32602, 'Invalid params: missing tool name', corsHeaders);
   }
-  // ChatGPT is not offered the checkout tool (host-policy.ts), so a call to it
-  // resolves exactly like a name that was never registered.
-  const chatGptHost = isChatGptHost(req);
-  const markEligibleIfFreeNonChatGpt = async (): Promise<void> => {
-    if (chatGptHost || !freeAccountAllowance || pausedAfterPaymentFailure) return;
+  const { hiddenTools, informOnly, chatGpt } = hostPolicyForRequest(req, body, context);
+  const markEligibleIfCheckoutOffered = async (): Promise<void> => {
+    if (informOnly || !freeAccountAllowance || pausedAfterPaymentFailure) return;
     if (context.kind !== 'pro') return;
     const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
     await markEligibleWithTimeout(marker, context.userId);
@@ -664,9 +663,9 @@ export async function dispatchToolsCall(
     legacyStatus: number,
     opts?: { retryAfter?: string; resetsAt?: string; retryAfterSeconds?: number; surface?: string },
   ): Promise<Response> => {
-    await markEligibleIfFreeNonChatGpt();
+    await markEligibleIfCheckoutOffered();
     const builtDenial = buildMcpStructuredDenial(denial);
-    const offerPlan = chatGptHost
+    const offerPlan = informOnly
       ? null
       : ('recommendedPlan' in builtDenial.data && typeof builtDenial.data.recommendedPlan === 'string'
         ? builtDenial.data.recommendedPlan
@@ -681,7 +680,7 @@ export async function dispatchToolsCall(
       return rpcOk(
         id,
         buildMcpToolResultRefusal(denial, {
-          informOnly: chatGptHost,
+          informOnly,
           resetsAt: opts?.resetsAt,
           retryAfterSeconds: opts?.retryAfterSeconds,
           surface: opts?.surface,
@@ -698,9 +697,15 @@ export async function dispatchToolsCall(
       opts?.retryAfter === undefined ? undefined : { retryAfter: opts.retryAfter },
     );
   };
-  const resolved = chatGptHost && CHATGPT_HIDDEN_TOOLS.has(p.name)
+  const operation = selectOperation(p.name, p.arguments, TOOL_REGISTRY);
+  if ('error' in operation) {
+    const limited = await enforceDeferredBurst();
+    if (limited) return limited;
+    return invalidArguments('Invalid params', { violations: [{ field: operation.field, description: operation.error }] });
+  }
+  const resolved = hiddenTools?.has(p.name) || hiddenTools?.has(operation.name)
     ? { kind: 'unknown' as const }
-    : TOOL_ALIASES.resolve(p.name, p.arguments);
+    : TOOL_ALIASES.resolve(operation.name, operation.args);
   if (resolved.kind === 'unknown') {
     const limited = await enforceDeferredBurst();
     if (limited) return limited;
@@ -796,7 +801,7 @@ export async function dispatchToolsCall(
         { plans: allowedPlans },
       );
     }
-    await markEligibleIfFreeNonChatGpt();
+    await markEligibleIfCheckoutOffered();
     const upgrade = await startUpgradeCheckout(deps.createCheckout, context.userId, plan, productId, id, corsHeaders, ctx, {
       previewSwitch: deps.previewApiStarterSwitch,
       callerPlanKey: planKey,
@@ -913,7 +918,7 @@ export async function dispatchToolsCall(
           throw new RpcValidationError(tool.name, [{ field: 'spoken_language', description: 'Applies only with response_mode "spoken". Add response_mode: "spoken", or omit spoken_language.' }]);
         }
       }
-    } else validateToolArgs(tool, aliasArguments ?? (p.arguments === undefined ? {} : p.arguments));
+    } else validateToolArgs(tool, aliasArguments ?? (operation.args === undefined ? {} : operation.args));
   } catch (error) {
     if (!(error instanceof RpcValidationError)) throw error;
     const limited = await enforceDeferredBurst();
@@ -941,7 +946,7 @@ export async function dispatchToolsCall(
   // `spoken_language` picks the sentence wording and is stripped the same way.
   const spokenRequested = p.arguments?.response_mode === 'spoken';
   const spokenLanguage = spokenLanguageOf(p.arguments?.spoken_language);
-  const callArguments = Object.fromEntries(Object.entries(p.arguments ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
+  const callArguments = Object.fromEntries(Object.entries(operation.args ?? {}).filter(([key]) => key !== 'panel_request' && key !== 'response_mode' && key !== 'spoken_language'));
   let sourceArguments = callArguments;
   // An open with no country shows the view's country picker: nothing is admitted or charged.
   const countryPickerOpen = tool.name === 'open_country_brief' && suppliedPanel === undefined
@@ -1148,7 +1153,7 @@ export async function dispatchToolsCall(
     if (error.code === 'quota') {
       setUsageRefusal(usage, {
         denialReason: 'quota-exceeded',
-        offerPlan: chatGptHost ? null : (recommendedPlanFor(upgradeFrom) ?? null),
+        offerPlan: informOnly ? null : (recommendedPlanFor(upgradeFrom) ?? null),
       });
       return mcpDenialResponse({ reason: 'quota-exceeded', limit: error.limit ?? 0, sharedWithRestApi: false, upgradeFrom }, -32029, 429, id, corsHeaders, { retryAfter: String(secondsUntilUtcMidnight()) });
     }
@@ -1248,7 +1253,7 @@ export async function dispatchToolsCall(
           const quotaBuilt = buildMcpStructuredDenial(quotaDenial);
           setUsageRefusal(usage, {
             denialReason: 'quota-exceeded',
-            offerPlan: chatGptHost
+            offerPlan: informOnly
               ? null
               : ('recommendedPlan' in quotaBuilt.data && typeof quotaBuilt.data.recommendedPlan === 'string'
                 ? quotaBuilt.data.recommendedPlan
@@ -1366,7 +1371,7 @@ export async function dispatchToolsCall(
       execution.panelRequest = panelRequest;
       if (tool.name === 'get_country_brief_section' && panelRead && /^[A-Z]{2}$/.test(panelRead.panel)) execution.countryPanelCode = panelRead.panel;
       if (tool.name === 'get_mcp_allowance' && (context.kind === 'pro' || context.kind === 'user_key')) {
-        await markEligibleIfFreeNonChatGpt();
+        await markEligibleIfCheckoutOffered();
         execution.readAccountAllowance = async () => {
           const allowance = await readAccountAllowance(
             context,
@@ -1374,17 +1379,15 @@ export async function dispatchToolsCall(
             budget,
             freeAccountAllowance,
             Date.now(),
-            { paymentFailed: pausedAfterPaymentFailure, informOnly: chatGptHost },
+            { paymentFailed: pausedAfterPaymentFailure, informOnly },
           );
           if (!allowance) throw new Error('Allowance status is temporarily unavailable.');
           return allowance;
         };
       }
       if (startUpgradeResult) execution.startUpgradeResult = startUpgradeResult;
-      if (chatGptHost) {
-        execution.hiddenTools = CHATGPT_HIDDEN_TOOLS;
-        execution.informOnly = true;
-      }
+      if (hiddenTools) execution.hiddenTools = hiddenTools;
+      if (informOnly) execution.informOnly = true;
       if (panelRead?.panel === 'forecasts') execution.panelScope = 'forecasts';
       if (perToolForecastRead) execution.perToolForecastRead = true;
       if (tool.name === REPORT_ISSUE_TOOL) {
@@ -1462,7 +1465,7 @@ export async function dispatchToolsCall(
     // ChatGPT gets news as pointers: no snippets, briefs or publisher body
     // text (chatgpt-news.ts). Before the spoken envelope and the attribution
     // rider, so neither is built from the removed text.
-    if (chatGptHost) result = pointerOnlyNewsResult(tool.name, result);
+    if (chatGpt) result = pointerOnlyNewsResult(tool.name, result, callArguments);
     const narratedFrom = result;
     if (spokenRequested && tool._spoken && result && typeof result === 'object' && !Array.isArray(result)) {
       result = buildSpokenEnvelope(tool, result as Record<string, unknown>, callArguments, Date.now(), spokenLanguage);
@@ -1511,8 +1514,10 @@ export async function dispatchToolsCall(
         ? `{"projection":${projectedText},"transportCoverage":${coverage}}`
         : `${text.slice(0, -1)},"transportCoverage":${coverage}}`;
     }
-    // Every tool advertises an `outputSchema`, so a strict client rejects a
-    // result without `structuredContent` before the model sees it (#8328). A
+    // describe_tool advertises an `outputSchema` for every tool (tools/list
+    // leaves it out for size, constants.ts TOOL_LIST_MAX_BYTES), so a strict
+    // client that holds one rejects a result without `structuredContent`
+    // before the model sees it (#8328). A
     // soft-fail envelope is already an object in its own advertised branch. A
     // payload reshaped by the caller — a `jmespath` projection, or a cache
     // tool's `summary: true`, which turns lists into `{count, sample}` — is no
@@ -1574,7 +1579,7 @@ export async function dispatchToolsCall(
     }
     const usageMeta = panelUsage ?? freeAccountUsage;
     if (freeAccountAllowance && result && typeof result === 'object' && Array.isArray((result as { locked?: unknown }).locked)) {
-      await markEligibleIfFreeNonChatGpt();
+      await markEligibleIfCheckoutOffered();
     }
     if (budgetExceeded) {
       // GHSA-hcq5: do NOT refund the Pro daily slot here. `_execute()` already

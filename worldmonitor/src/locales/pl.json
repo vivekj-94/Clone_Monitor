@@ -534,7 +534,8 @@
     "fx": "Kursy walutowe",
     "ukmtoIncidents": "Incydenty UKMTO",
     "reservoirLevels": "Strategiczne poziomy wód",
-    "gridDisruptionClock": "Zegar awarii sieci energetycznej w stanach USA"
+    "gridDisruptionClock": "Zegar awarii sieci energetycznej w stanach USA",
+    "ukraineSirens": "Syreny Alarmowe Ukrainy"
   },
   "commands": {
     "prefixes": {
@@ -2265,13 +2266,39 @@
       "noCountry": "W Twojej lokalizacji nie ma kraju. Użyj wyszukiwania, aby znaleźć miejsce."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Zakłócenia internetu</strong> Awarie internetu, ataki DDoS i anomalie ruchu w czasie rzeczywistym z globalnego monitoringu sieci:<ul><li><strong>Awarie</strong>: wykryte przez BGP przerwy w łączności według krajów</li><li><strong>DDoS</strong>: raporty o atakach wolumetrycznych według protokołu i wektora</li><li><strong>Anomalie</strong>: nietypowe wzorce ruchu z Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Przerwy w Internecie</strong> Przerwy w sieci, ataki DDoS i anomalie ruchu w czasie rzeczywistym z globalnego monitorowania sieci:<ul><li><strong>Przerwy</strong>: raporty awarii Cloudflare Radar według krajów, porównane z pomiarami dostępności IODA, gdy dane IODA są dostępne</li><li><strong>DDoS</strong>: raporty ataków wolumetrycznych według protokołu i wektora</li><li><strong>Anomalie</strong>: nietypowe wzorce ruchu z Cloudflare Radar</li></ul>",
       "noOutages": "Nie wykryto aktywnych awarii",
       "noDdos": "Brak dostępnych danych DDoS",
       "noAnomalies": "Nie wykryto anomalii w ruchu",
       "byProtocol": "Protokół ataku",
       "byVector": "Wektor ataku",
-      "topTargets": "Kraje docelowe ataku"
+      "topTargets": "Kraje docelowe ataku",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: ogólnokrajowy",
+        "radarRegional": "Radar: regionalny",
+        "radarNone": "Brak w Radar",
+        "band": {
+          "normal": "IODA: normalnie",
+          "degraded": "IODA: degradacja",
+          "outage": "IODA: przerwa",
+          "blackout": "IODA: całkowita niedostępność",
+          "unmeasured": "IODA: nie zmierzono"
+        },
+        "verdict": {
+          "agree": "Oba źródła wykrywają przerwę",
+          "disagree": "Źródła się nie zgadzają: IODA wskazuje dostępność kraju",
+          "partial": "IODA widzi tylko niewielki spadek",
+          "regional": "Przerwa regionalna; IODA mierzy cały kraj",
+          "iodaOnly": "IODA widzi spadek, którego Cloudflare Radar nie raportuje",
+          "unmeasured": "IODA nie ma aktualnego odczytu dla tego kraju"
+        },
+        "ratio": "Dostępność {{pct}}% mediany z 28 dni",
+        "allNormal": "IODA wskazuje {{count}} zmierzonych krajów jako dostępne",
+        "noneInFocus": "Brak przerw IODA ani Radar w wybranych krajach",
+        "caveat": "IODA porównuje najnowsze odczyty każdego kraju z jego medianą z ostatnich 28 dni. Przerwa w sieci trwająca tygodnie staje się nową linią bazową i jest odczytywana jako normalna.",
+        "attribution": "Źródło: IODA, Georgia Tech · zaktualizowano {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Surowce</strong> Notowania surowców nieenergetycznych, głównie metali i materiałów. Ceny energii są w panelu Kompleks energetyczny, a wskaźniki stresu makro w panelu Stres makro.",
@@ -3549,6 +3576,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Nie udało się otworzyć Konstruktora widgetów. Odśwież stronę i spróbuj ponownie."
+    },
+    "ukraineSirens": {
+      "checking": "Sprawdzanie alertów sygnalizacji przeciwlotniczej na Ukrainie...",
+      "noAlerts": "Brak aktywnych alertów w {{total}} monitorowanych regionach",
+      "unavailable": "Transmisja syren niedostępna",
+      "reasonStale": "Znacznik czasu źródłowego kanału jest starszy niż 10 minut — wiadomość o braku alertów nie jest wyświetlana.",
+      "reasonFrozen": "Źródłowy kanał alertów wydaje się zamrożony (brak nowych aktywnych alertów przez ponad 24 godziny).",
+      "reasonOffline": "Nie można nawiązać połączenia z kanałem alertów sygnalizacji przeciwlotniczej Ukrainy.",
+      "activeSirens": "{{count}} z {{total}} regionów pod alertem sygnalizacji przeciwlotniczej",
+      "clearing": "czyszczenie",
+      "justNow": "przed chwilą",
+      "infoTooltip": "<strong>Syreny Alarmowe Ukrainy</strong><br>Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów za pośrednictwem Ubilling Aerial Alerts, ankietowane co 15 sekund.<br><br>Wyklucza ciągłe alerty obowiązujące z 2022 roku (obwód luhański, Sewastopol, Krym) i utrzymuje wyczyszczone alerty przez 90 sekund, aby zapobiec migotaniu."
     }
   },
   "popups": {
@@ -4942,7 +4981,9 @@
       "orefSirens1": "Alerty rakietowe i rakietowe Izraela w czasie rzeczywistym",
       "orefSirens2": "Mapowanie stref syren z klasyfikacją zagrożeń",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerty sygnalizacji przeciwlotniczej na Ukrainie dla poszczególnych obwodów w czasie rzeczywistym",
+      "ukraineSirens2": "Kanał Kijowa uwzględniający zmianę czasu z zabezpieczeniami przed stanem i zamarznięciem źródła"
     }
   },
   "auth": {

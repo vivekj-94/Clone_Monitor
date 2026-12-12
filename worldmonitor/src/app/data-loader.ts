@@ -56,6 +56,7 @@ import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
   fetchInternetOutages,
   fetchTrafficAnomalies,
+  fetchInternetConnectivity,
   fetchDdosAttacks,
   isOutagesConfigured,
 } from '@/services/infrastructure';
@@ -87,8 +88,9 @@ import type { UcdpExposureInput } from '@/services/conflict';
 import { getTelegramIntelGeneration } from '@/services/telegram-intel-generation';
 import { isUsableHydratedXFeed } from '@/services/x-intel-hydration';
 import type { OrefAlertsResponse } from '@/services/oref-alerts';
+import type { UkraineAlertsResponse } from '@/services/ukraine-alerts';
 import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
-import { addLocalDays, localYmd } from '@/utils/local-date';
+import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
@@ -453,6 +455,8 @@ export class DataLoaderManager implements AppModule {
   private stopViewportResume: (() => void) | null = null;
   private orefUnsubscribe: (() => void) | null = null;
   private orefDisposed = false;
+  private ukraineUnsubscribe: (() => void) | null = null;
+  private ukraineDisposed = false;
   private cachedSatRecs: SatRecEntry[] | null = null;
   // The scheduled refresh replaces intelligenceCache before fetching new data.
   private ucdpExposure?: UcdpExposureInput;
@@ -632,6 +636,10 @@ export class DataLoaderManager implements AppModule {
     this.orefUnsubscribe?.();
     this.orefUnsubscribe = null;
     this.orefAlerts?.stopOrefPolling();
+    this.ukraineDisposed = true;
+    this.ukraineUnsubscribe?.();
+    this.ukraineUnsubscribe = null;
+    this.ukraineAlerts?.stopUkraineAlertsPolling();
     if (this.boundMarketWatchlistHandler) {
       window.removeEventListener('wm-market-watchlist-changed', this.boundMarketWatchlistHandler as EventListener);
       this.boundMarketWatchlistHandler = null;
@@ -849,7 +857,7 @@ export class DataLoaderManager implements AppModule {
    * it, so this load's single report names what happened and how the retry went.
    */
   private async tryFetchDigest(
-    firstFailure: { error: unknown; deadlineExpired: boolean } | null = null,
+    firstFailure: DigestFetchFailure | null = null,
   ): Promise<SelectedNewsDigest | null> {
     const now = Date.now();
     // Capture request and persistence scope together. Sampling the language again
@@ -870,6 +878,8 @@ export class DataLoaderManager implements AppModule {
     // Kept so the catch can tell our deadline from other aborts: WebKit rejects
     // a timed-out fetch with AbortError, not TimeoutError (Sentry WORLDMONITOR-1D5).
     let deadline: AbortSignal | null = null;
+    let phase: DigestFetchFailure['phase'] = 'before-headers';
+    let cfRay: string | undefined;
     try {
       markLcpDebug('wm:data:feed-digest-start');
       // App.init may already have started this request (news-digest-prefetch.ts);
@@ -878,10 +888,15 @@ export class DataLoaderManager implements AppModule {
       const url = newsDigestUrl(SITE_VARIANT, requestLanguage);
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
       const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
+      phase = 'response';
+      const ray = resp.headers?.get?.('CF-Ray');
+      if (ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray)) cfRay = ray;
       if (!resp.ok) throw new DigestHttpError(resp);
       const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
+      phase = 'download';
       const data = await resp.json() as ListFeedDigestResponse;
+      phase = 'response';
       const catCount = countDigestCategories(data);
       // A 200 with no categories leaves every preset panel without news. Use the
       // browser fallback and protect the saved digest (#5877). An explicit
@@ -921,24 +936,31 @@ export class DataLoaderManager implements AppModule {
         const retainedLocal = this.getRetainedDigest(currentKey);
         const existingLocal = retainedLocal ?? await this.loadPersistedDigest(currentKey);
         if (existingLocal && digestHasItems(existingLocal)) {
-          if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, retainedLocal ? 'retained' : 'saved', firstFailure.deadlineExpired, 'recovered');
+          if (firstFailure) this.reportDigestFetchFailure(firstFailure, retainedLocal ? 'retained' : 'saved', 'recovered');
           this.reportDigestCoverage(existingLocal, 'stale');
           return { digest: existingLocal, servedStale: true };
         }
-        if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
+        if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
         this.reportDigestCoverage(data);
         return { digest: data, servedStale: true };
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       // A retry that answered with no stories left the panels as empty as the
       // failure did, so it is not a recovery.
-      if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
+      if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
       this.reportDigestCoverage(data);
       return { digest: data, servedStale: data.coverage?.servedStale === true };
     } catch (e) {
       // Read before any await: a slow fallback read below can outlast the
       // deadline and would turn an unrelated abort into a "timeout".
       const deadlineExpired = deadline?.aborted === true;
+      const failure: DigestFetchFailure = {
+        error: e,
+        deadlineExpired,
+        // Response.json() reads the body before it parses JSON.
+        phase: phase === 'download' && digestErrorName(e) === 'SyntaxError' ? 'decode' : phase,
+        cfRay,
+      };
       markLcpDebug('wm:data:feed-digest-error');
       console.warn('[News] Digest fetch failed, using fallback:', e);
       this.digestBreaker.failures++;
@@ -963,17 +985,15 @@ export class DataLoaderManager implements AppModule {
         && !isPageUnloading()
       ) {
         console.info('[News] Retrying the digest once: no saved copy to show');
-        return this.tryFetchDigest({ error: e, deadlineExpired });
+        return this.tryFetchDigest(failure);
       }
-      const reported = firstFailure ?? { error: e, deadlineExpired };
       // A copy with no items puts nothing on screen, so it is not a fallback.
       const shownFallback = digestHasItems(fallback) ? (retained ? 'retained' : 'saved') : 'none';
       this.reportDigestFetchFailure(
-        reported.error,
+        firstFailure ?? failure,
         shownFallback,
-        reported.deadlineExpired,
         firstFailure ? 'failed' : 'none',
-        firstFailure ? classifyDigestFetchFailure(e, deadlineExpired) : undefined,
+        firstFailure ? failure : undefined,
       );
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable');
       return fallback ? { digest: fallback, servedStale: true } : null;
@@ -987,14 +1007,14 @@ export class DataLoaderManager implements AppModule {
    * refresh. Offline browsers and page teardown are not service failures.
    */
   private reportDigestFetchFailure(
-    error: unknown,
+    failure: DigestFetchFailure,
     fallback: 'retained' | 'saved' | 'none',
-    deadlineExpired: boolean,
     retry: 'none' | 'recovered' | 'failed',
-    retryFailure?: DigestFetchFailureKind,
+    retryFailure?: DigestFetchFailure,
   ): void {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (isPageUnloading()) return;
+    const { error, deadlineExpired, phase, cfRay } = failure;
     const kind = classifyDigestFetchFailure(error, deadlineExpired);
     // Sentry WORLDMONITOR-1D4: only a failure that left the panels empty is an
     // incident. Every other outcome had news on screen, so it is a rate to
@@ -1016,6 +1036,7 @@ export class DataLoaderManager implements AppModule {
       tags: {
         surface: 'news',
         'digest.failure': kind,
+        'digest.phase': phase,
         'digest.fallback': fallback,
         'digest.variant': SITE_VARIANT,
         // The error's name only: messages can carry URLs. Without it an
@@ -1025,14 +1046,21 @@ export class DataLoaderManager implements AppModule {
         // delay, 'failed' left the panels empty, 'none' was not attempted.
         'digest.retry': retry,
         // How the retry itself failed, which can differ from the first failure.
-        ...(retryFailure ? { 'digest.retry.failure': retryFailure } : {}),
+        ...(retryFailure ? {
+          'digest.retry.failure': classifyDigestFetchFailure(retryFailure.error, retryFailure.deadlineExpired),
+          'digest.retry.phase': retryFailure.phase,
+        } : {}),
         // The exact status, and whether Vercel answered at all: a 4xx with no
         // gateway telemetry came from in front of it (Sentry WORLDMONITOR-1DE).
         ...(error instanceof DigestHttpError
           ? { 'digest.status': String(error.status), 'digest.responder': error.responder }
           : {}),
       },
-      extra: { timeoutMs: this.digestRequestTimeoutMs },
+      extra: {
+        timeoutMs: this.digestRequestTimeoutMs,
+        ...(cfRay ? { cfRay } : {}),
+        ...(retryFailure?.cfRay ? { retryCfRay: retryFailure.cfRay } : {}),
+      },
       // Tags do not split issues; one group per kind keeps timeouts, 5xx and
       // ad-blocked requests readable as separate rates.
       fingerprint: ['news-digest-fetch', kind],
@@ -1435,7 +1463,7 @@ export class DataLoaderManager implements AppModule {
     }
     // Shared displacement links must hydrate the map even with the panel offscreen.
     if ((this.ctx.mapLayers.displacement && runOncePerViewport('displacement-layer'))
-      || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture', 'climate', 'population-exposure', 'security-advisories', 'radiation-watch', 'displacement', 'ucdp-events', 'satellite-fires', 'oref-sirens'])) {
+      || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture', 'climate', 'population-exposure', 'security-advisories', 'radiation-watch', 'displacement', 'ucdp-events', 'satellite-fires', 'oref-sirens', 'ukraine-sirens'])) {
       tasks.push({ name: 'intelligence', task: () => runGuarded('intelligence', () => this.loadIntelligenceSignals()) });
     }
     // Internet Disruptions has no other gate: the intelligence pass above keys on
@@ -3868,24 +3896,20 @@ export class DataLoaderManager implements AppModule {
         const data = await client.listTechEvents({
           type: 'conference',
           mappable: true,
-          days: 90,
-          limit: 50,
+          days: 91,
+          limit: 200,
         });
         if (!data.success) throw new Error(data.error || 'Unknown error');
         events = data.events;
-      } else {
-        // Filter hydrated data to match map layer needs (conferences, mappable, 90 days)
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() + 90);
-        events = events.filter(e =>
-          e.type === 'conference' &&
-          e.coords && !e.coords.virtual &&
-          new Date(e.startDate) <= cutoff,
-        ).slice(0, 50);
       }
 
       const now = new Date();
-      const mapEvents = (events || []).map((e: any) => ({
+      const today = localYmd(now);
+      const cutoff = localYmd(addLocalDays(now, 90));
+      const mapEvents = events.filter(e =>
+        e.type === 'conference' && e.coords && !e.coords.virtual &&
+        (e.endDate || e.startDate) >= today && e.startDate <= cutoff,
+      ).slice(0, 50).map(e => ({
         id: e.id,
         title: e.title,
         location: e.location,
@@ -3895,7 +3919,7 @@ export class DataLoaderManager implements AppModule {
         startDate: e.startDate,
         endDate: e.endDate,
         url: e.url,
-        daysUntil: Math.ceil((new Date(e.startDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)),
+        daysUntil: Math.max(0, localCalendarDaysUntil(e.startDate, now)),
       }));
 
       this.ctx.latestTechEvents = mapEvents;
@@ -4053,6 +4077,50 @@ export class DataLoaderManager implements AppModule {
       if (this.orefDisposed) return;
       console.error('[Intelligence] OREF alerts fetch failed:', error);
       this.callPanel('oref-sirens', 'showError');
+    }
+  }
+
+  private readonly applyUkraineAlerts = (data: UkraineAlertsResponse): void => {
+    if (this.ukraineDisposed) return;
+    this.callPanel('ukraine-sirens', 'setData', data);
+    this.ctx.intelligenceCache.ukraineAlerts = {
+      available: Boolean(data.available),
+      alertCount: data.available ? (data.alerts?.length ?? 0) : 0,
+    };
+  };
+
+  /** Set once loadUkraineAlerts has imported it, so destroy() can stop its polling. */
+  private ukraineAlerts: typeof import('@/services/ukraine-alerts') | null = null;
+
+  public stopUkraineAlerts(): void {
+    this.ukraineUnsubscribe?.();
+    this.ukraineUnsubscribe = null;
+    this.ukraineAlerts?.stopUkraineAlertsPolling();
+  }
+
+  async loadUkraineAlerts(): Promise<void> {
+    if (this.ukraineDisposed) return;
+    try {
+      const mod = this.ukraineAlerts ??= await import('@/services/ukraine-alerts');
+      if (this.ukraineDisposed) return;
+      const { fetchUkraineAlerts, startUkraineAlertsPolling, onUkraineAlertsUpdate } = mod;
+      this.ukraineUnsubscribe ??= onUkraineAlertsUpdate(this.applyUkraineAlerts);
+      const data = await fetchUkraineAlerts();
+      if (this.ukraineDisposed) return;
+      this.applyUkraineAlerts(data);
+      startUkraineAlertsPolling();
+    } catch (error) {
+      if (this.ukraineDisposed) return;
+      console.error('[Intelligence] Ukraine alerts fetch failed:', error);
+      this.applyUkraineAlerts({
+        available: false,
+        unavailableReason: 'fetch_error',
+        alerts: [],
+        source: '',
+        feedTimestampMs: 0,
+        fetchedAtMs: Date.now(),
+        totalMonitoredOblasts: 24,
+      });
     }
   }
 
@@ -4340,6 +4408,11 @@ export class DataLoaderManager implements AppModule {
       tasks.push(this.loadOrefAlerts());
     }
 
+    // Ukraine sirens (opt-in panel; only poll when enabled)
+    if (!_desktopLocked && this.ctx.panelSettings['ukraine-sirens']?.enabled) {
+      tasks.push(this.loadUkraineAlerts());
+    }
+
     // GPS/GNSS jamming (cloud-only — seeded by Wingbits API via fetch-gpsjam.mjs)
     if (!isDesktopRuntime()) {
       tasks.push((async () => {
@@ -4433,6 +4506,10 @@ export class DataLoaderManager implements AppModule {
       if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
       this.ctx.map?.setTrafficAnomalies(r.anomalies);
       this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
+    }).catch(() => {});
+    fetchInternetConnectivity().then(r => {
+      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+      this.callPanel('internet-disruptions', 'setConnectivity', r);
     }).catch(() => {});
     this.deliverDdosAttacks(true);
   }
@@ -6073,6 +6150,13 @@ export class DataLoaderManager implements AppModule {
 }
 
 export type DigestFetchFailureKind = 'timeout' | 'http-5xx' | 'http-4xx' | 'empty-body' | 'network' | 'other';
+
+interface DigestFetchFailure {
+  error: unknown;
+  deadlineExpired: boolean;
+  phase: 'before-headers' | 'download' | 'decode' | 'response';
+  cfRay?: string;
+}
 
 /**
  * Bucket a digest fetch failure into a closed, low-cardinality kind.

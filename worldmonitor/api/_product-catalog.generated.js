@@ -176,14 +176,14 @@ export const PUBLIC_PRODUCT_FACTS = {
   ],
   "heroProofStats": {
     "mapLayers": 63,
-    "feeds": 980,
-    "providers": 1379,
+    "feeds": 981,
+    "providers": 1382,
     "alertOrigins": 5
   },
   "depthProofStats": {
     "mapLayers": 63,
-    "feeds": 980,
-    "providers": 1379,
+    "feeds": 981,
+    "providers": 1382,
     "alertOrigins": 5,
     "chokepoints": 13,
     "instabilityCountries": 31,
@@ -193,8 +193,8 @@ export const PUBLIC_PRODUCT_FACTS = {
     "aiDatacenters": 469,
     "hotspots": 29,
     "stockExchanges": 29,
-    "mcpTools": 108,
-    "commands": 629,
+    "mcpTools": 101,
+    "commands": 630,
     "languages": 28
   },
   "resilienceCoverage": {

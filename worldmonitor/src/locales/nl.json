@@ -111,7 +111,8 @@
     "fx": "Wisselkoersen",
     "ukmtoIncidents": "UKMTO-incidenten",
     "reservoirLevels": "Strategische waterstanden",
-    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten"
+    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten",
+    "ukraineSirens": "Oekraïense sirenes"
   },
   "commands": {
     "prefixes": {
@@ -1820,13 +1821,39 @@
       "noCountry": "Geen land op uw locatie. Gebruik Zoeken om een plaats te vinden."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetstoringen</strong> Realtime internetstoringen, DDoS-aanvallen en verkeersafwijkingen uit wereldwijde netwerkmonitoring:<ul><li><strong>Storingen</strong>: via BGP gedetecteerde verbindingsstoringen per land</li><li><strong>DDoS</strong>: meldingen van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetverstoringen</strong> Realtime internetuitval, DDoS-aanvallen en verkeersafwijkingen van wereldwijd netwerktoezicht:<ul><li><strong>Uitval</strong>: Cloudflare Radar-uitvalrapporten per land, vergeleken met IODA-bereikbaarheidsmetingen indien beschikbaar</li><li><strong>DDoS</strong>: Rapporten van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: Ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
       "noOutages": "Geen actieve storingen gedetecteerd",
       "noDdos": "Geen DDoS-gegevens beschikbaar",
       "noAnomalies": "Geen verkeersafwijkingen gedetecteerd",
       "byProtocol": "Aanvalsprotocol",
       "byVector": "Aanvalsvector",
-      "topTargets": "Meest aangevallen landen"
+      "topTargets": "Meest aangevallen landen",
+      "ioda": {
+        "title": "Cloudflare Radar versus IODA",
+        "radarNationwide": "Radar: landelijk",
+        "radarRegional": "Radar: regionaal",
+        "radarNone": "Niet in Radar",
+        "band": {
+          "normal": "IODA: normaal",
+          "degraded": "IODA: verslechterd",
+          "outage": "IODA: uitval",
+          "blackout": "IODA: blackout",
+          "unmeasured": "IODA: niet gemeten"
+        },
+        "verdict": {
+          "agree": "Beide bronnen zien de verstoring",
+          "disagree": "Bronnen zijn het oneens: IODA leest het land als bereikbaar",
+          "partial": "IODA ziet alleen een kleine daling",
+          "regional": "Regionale uitval; IODA meet het gehele land",
+          "iodaOnly": "IODA ziet een daling die Cloudflare Radar niet rapporteert",
+          "unmeasured": "IODA heeft geen actuele meting voor dit land"
+        },
+        "ratio": "Bereikbaarheid {{pct}}% van de 28-daagse mediaan",
+        "allNormal": "IODA leest alle {{count}} gemeten landen als bereikbaar",
+        "noneInFocus": "Geen IODA of Radar verstoring in de gefocuste landen",
+        "caveat": "IODA vergelijkt de huidige metingen van elk land met de mediaan van 28 dagen. Een uitval die weken duurt, wordt de basis en wordt als normaal gelezen.",
+        "attribution": "Bron: IODA, Georgia Tech · bijgewerkt {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Grondstoffen</strong> Koersen van verhandelbare niet-energiegrondstoffen, gericht op metalen en materialen. Energieprijzen staan in Energiecomplex; macrostressindicatoren in Macrostress.",
@@ -3072,6 +3099,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
+    },
+    "ukraineSirens": {
+      "checking": "Oekraïense luchtalarmalarmeringen controleren...",
+      "noAlerts": "Geen actieve alarmeringen in {{total}} gemonitorde regio's",
+      "unavailable": "Sirenefeed niet beschikbaar",
+      "reasonStale": "Upstream feed timestamp is ouder dan 10 minuten — alarmering niet weergegeven.",
+      "reasonFrozen": "Upstream alarmfeed lijkt vastgelopen (geen nieuwe actieve alarmeringen in meer dan 24 uur).",
+      "reasonOffline": "Kan het Oekraïense luchtalarmfeed niet bereiken.",
+      "activeSirens": "{{count}} van {{total}} regio's onder luchtalarm",
+      "clearing": "aan het helderen",
+      "justNow": "zojuist",
+      "infoTooltip": "<strong>Oekraïense sirenes</strong><br>Luchtalarmalarmeringen per oblast in Oekraïne via Ubilling Aerial Alerts, gepeild om de 15 seconden.<br><br>Sluit voortdurende standaardalarmeringen uit 2022 uit (Loehansk oblast, Sebastopol, Krim) en houdt gewiste alarmeringen 90 seconden aan om te voorkomen dat het flikkert."
     }
   },
   "popups": {
@@ -4882,7 +4921,9 @@
       "orefSirens1": "Waarschuwingen voor Israëlische raketaanvallen in realtime",
       "orefSirens2": "Sirènezone-mapping met dreiging classificatie",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Real-time luchtalarmalarmeringen per oblast in Oekraïne",
+      "ukraineSirens2": "DST-bewuste Kyiv-feed met verouderingsbeveiliging en bevroren upstream-beveiligingen"
     }
   },
   "auth": {

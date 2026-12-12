@@ -532,7 +532,8 @@
     "fx": "Cursuri de schimb valutar",
     "ukmtoIncidents": "Incidente UKMTO",
     "reservoirLevels": "Niveluri strategice ale apei",
-    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA"
+    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA",
+    "ukraineSirens": "Sirene Ucraina"
   },
   "commands": {
     "prefixes": {
@@ -2252,13 +2253,39 @@
       "noCountry": "Nicio țară la locația dvs. Folosiți Căutare pentru a găsi un loc."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Perturbări ale internetului</strong> Întreruperi, atacuri DDoS și anomalii de trafic în timp real din monitorizarea globală a rețelelor:<ul><li><strong>Întreruperi</strong>: pierderi de conectivitate pe țări detectate prin BGP</li><li><strong>DDoS</strong>: rapoarte de atacuri volumetrice pe protocol și vector</li><li><strong>Anomalii</strong>: tipare de trafic neobișnuite din Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Întreruperi de Internet</strong> Întreruperi de internet în timp real, atacuri DDoS și anomalii de trafic din monitorizarea rețelei globale:<ul><li><strong>Întreruperi</strong>: Rapoarte de întreruperi Cloudflare Radar pe țară, comparate cu măsurători de accesibilitate IODA atunci când datele IODA sunt disponibile</li><li><strong>DDoS</strong>: Rapoarte de atacuri volumetrice după protocol și vector</li><li><strong>Anomalii</strong>: Modele de trafic neobișnuite din Cloudflare Radar</li></ul>",
       "noOutages": "Nu sunt întreruperi active detectate",
       "noDdos": "Nu sunt disponibile date DDoS",
       "noAnomalies": "Nu sunt detectate anomalii de trafic",
       "byProtocol": "Protocol de atac",
       "byVector": "Vector de atac",
-      "topTargets": "Țări țintă principale"
+      "topTargets": "Țări țintă principale",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: pe întreg teritoriul",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Nu e în Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: degradat",
+          "outage": "IODA: întrerupere",
+          "blackout": "IODA: pană totală",
+          "unmeasured": "IODA: nemăsurat"
+        },
+        "verdict": {
+          "agree": "Ambele surse detectează întreruperea",
+          "disagree": "Sursele nu se acordă: IODA indică țara ca accesibilă",
+          "partial": "IODA detectează doar o mică scădere",
+          "regional": "Întrerupere regională; IODA măsoară întreaga țară",
+          "iodaOnly": "IODA detectează o scădere pe care Cloudflare Radar nu o raportează",
+          "unmeasured": "IODA nu are o citire curentă pentru această țară"
+        },
+        "ratio": "Accesibilitate {{pct}}% din mediana celor 28 de zile",
+        "allNormal": "IODA indică toate {{count}} țările măsurate ca accesibile",
+        "noneInFocus": "Nicio întrerupere IODA sau Radar în țările selectate",
+        "caveat": "IODA compară citirile recente ale fiecărei țări cu mediana sa de 28 de zile. O întrerupere care durează săptămâni devine linia de bază și se citește ca normală.",
+        "attribution": "Sursă: IODA, Georgia Tech · actualizat {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Mărfuri</strong> Prețurile mărfurilor tranzacționabile non-energetice, cu accent pe metale și materiale. Prețurile energiei sunt în Energie; indicatorii de stres macro în Stres macro.",
@@ -3520,6 +3547,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Constructorul de Widget nu a putut fi deschis. Reîncărcați pagina și încercați din nou."
+    },
+    "ukraineSirens": {
+      "checking": "Se verifică alertele de raid aerian din Ucraina...",
+      "noAlerts": "Nicio alertă activă în {{total}} regiuni monitorizate",
+      "unavailable": "Feed sirene indisponibil",
+      "reasonStale": "Timestamp-ul feed-ului upstream este mai vechi de 10 minute — nu se afișează stare de siguranță.",
+      "reasonFrozen": "Feed-ul de alerte upstream pare înghețat (nicio alertă nouă activă în ultimele 24 de ore).",
+      "reasonOffline": "Imposibil de accesat feed-ul de alerte de raid aerian din Ucraina.",
+      "activeSirens": "{{count}} din {{total}} regiuni sub alertă de raid aerian",
+      "clearing": "se anulează",
+      "justNow": "acum",
+      "infoTooltip": "<strong>Sirene Ucraina</strong><br>Alerte de raid aerian per-județ din Ucraina via Ubilling Aerial Alerts, monitorizate la fiecare 15 secunde.<br><br>Exclud alertele permanente din 2022 (județul Luhansk, Sevastopol, Crimeea) și mențin alertele anulate timp de 90 de secunde pentru a preveni oscilații."
     }
   },
   "popups": {
@@ -4912,7 +4951,9 @@
       "orefSirens1": "Alerte în timp real pentru rachete și rachete Israel",
       "orefSirens2": "Hartă zonelor de sirenă cu clasificare amenințărilor",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerte de raid aerian per-județ din Ucraina în timp real",
+      "ukraineSirens2": "Feed Kyiv conștient de DST cu garduri anti-stare-veche și anti-upstream-înghețat"
     }
   },
   "auth": {

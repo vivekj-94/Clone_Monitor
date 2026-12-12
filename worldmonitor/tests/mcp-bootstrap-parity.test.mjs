@@ -47,6 +47,7 @@ const EXCLUDED_FROM_MCP = new Map([
   ['infra:grid-disruption-clock:v1', 'Panel-owned outage observations with reporting coverage, source times and warning checks. See the Grid disruption clock.'],
   ['maritime:ukmto-incidents:v1', 'UKMTO publisher reports await activation and source-aware MCP composition (#9831)'],
   ['cyber:incidents:v1', 'deferred: LLM-extracted victim reports for the Cyber Incidents map layer; an MCP slice waits for the seeder\'s first production runs, so get_cyber_threats freshness is not tied to it (#12333).'],
+  ['alerts:ukraine:v1', 'deferred: per-oblast Ukrainian air-raid alerts for the opt-in Ukraine Sirens panel; bundle into a future expanded-domain sirens MCP tool (#12363).'],
   ['risk:scores:history:index',
     'operational: string index for daily CII health; MCP country history and weekly movers read the per-country sorted sets directly.'],
 
@@ -281,7 +282,7 @@ const EXCLUDED_FROM_MCP = new Map([
   ['economic:food-prices:mit:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#9892).'],
   ['economic:food-prices:ucda:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#9892).'],
   ['economic:food-prices:amman:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#9892).'],
-  ['economic:food-prices:tcb:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#9892).'],
+  // economic:food-prices:tcb:v1 parked while TCB daily reports are scanned-image PDFs (#12290).
   ['economic:food-prices:madr:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10050).'],
   ['economic:food-prices:nsomn:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10050).'],
   ['economic:food-prices:fewssd:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10112).'],

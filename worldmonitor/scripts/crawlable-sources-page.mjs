@@ -96,7 +96,7 @@ export const SOURCE_DOMAINS = [
 
 const SOURCE_DOMAIN_MATCHERS = [
   ['china', /china|cross-strait|taiwan.mnd|pbo[cC]|safe\.gov|stats\.gov\.cn|sse\.com|szse\.cn/],
-  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
+  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|ubilling|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
   ['aviation', /aviation|airline|airspace|airport|flight|notam|opensky|travelpayouts/],
   ['environment', /climate|natural|earthquake|wildfire|fire-detection|weather|cyclone|disaster|air-quality|radiation|disease|eonet|firms/],
   ['energy', /energy|fuel|gas-storage|petroleum|oil-stock|electricity|gold|commodity|mineral|jodi|eia\.gov|gie\.eu|ember|low-carbon|power-reliability|grid-clock|fossil/],
@@ -110,6 +110,7 @@ const SOURCE_DOMAIN_MATCHERS = [
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['IODA (Georgia Tech)', 'infrastructure'],
   ['interactives.cnas.org', 'technology'],
   ['epoch.ai', 'technology'],
   ['OpenStreetMap (via QLever)', 'infrastructure'],
@@ -368,6 +369,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['montrealgazette.com', 'Montreal Gazette'],
   ['oglobo.globo.com', 'O Globo'],
   ['pravda.com.ua', 'Ukrainska Pravda'],
+  ['rss.unian.net', 'UNIAN'],
   ['rferl.org', 'RFE/RL'],
   ['rieti.go.jp', 'RIETI'],
   ['spglobal.com', 'S&P Global'],
@@ -482,6 +484,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['www.newyorkfed.org', 'Federal Reserve Bank of New York'],
   ['www.opec.org', 'OPEC'],
   ['www.oref.org.il', 'Israel Home Front Command'],
+  ['ubilling.net.ua', 'Ubilling Aerial Alerts'],
   ['www.pbc.gov.cn', "People's Bank of China"],
   ['www.safe.gov.cn', 'State Administration of Foreign Exchange (SAFE)'],
   ['www.samr.gov.cn', 'China State Administration for Market Regulation'],

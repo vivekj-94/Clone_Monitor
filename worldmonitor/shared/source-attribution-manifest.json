@@ -1372,6 +1372,20 @@
       ]
     },
     {
+      "host": "api.ioda.inetintel.cc.gatech.edu",
+      "provider": "IODA (Georgia Tech)",
+      "kind": "structured",
+      "observed": true,
+      "license": "Commercial display and API/MCP redistribution permitted in writing by Georgia Tech Research Corporation, 2026-12-12 (#12367).",
+      "attribution": "IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/ioda-connectivity.mjs"
+        }
+      ]
+    },
+    {
       "host": "api.mercadopublico.cl",
       "provider": "api.mercadopublico.cl",
       "kind": "structured",
@@ -1382,6 +1396,26 @@
       "references": [
         {
           "path": "scripts/_global-tender-feeds.mjs"
+        }
+      ]
+    },
+    {
+      "host": "api.notion.com",
+      "provider": "api.notion.com",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "api/notion/oauth/start.ts"
+        },
+        {
+          "path": "scripts/lib/notification-notion.cjs"
+        },
+        {
+          "path": "server/_shared/notion-oauth.ts"
         }
       ]
     },
@@ -12235,6 +12269,20 @@
       ]
     },
     {
+      "host": "rss.unian.net",
+      "provider": "rss.unian.net",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit rss.unian.net and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "rstp.st",
       "provider": "rstp.st",
       "kind": "feed",
@@ -15264,6 +15312,20 @@
       "references": [
         {
           "path": "scripts/seed-security-advisories.mjs"
+        }
+      ]
+    },
+    {
+      "host": "ubilling.net.ua",
+      "provider": "ubilling.net.ua",
+      "kind": "structured",
+      "observed": true,
+      "license": "Free public JSON (<=2 req/s); commercial use confirmed (#12363).",
+      "attribution": "Ubilling Aerial Alerts (https://ubilling.net.ua/aerialalerts/)",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/ais-relay.cjs"
         }
       ]
     },
@@ -23288,6 +23350,9 @@
         },
         {
           "path": "api/story.js"
+        },
+        {
+          "path": "scripts/ais-relay.cjs"
         },
         {
           "path": "scripts/backfill-clerk-users.mjs"

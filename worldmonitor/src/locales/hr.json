@@ -601,7 +601,8 @@
     "fx": "Tečajevi deviza",
     "ukmtoIncidents": "Incidenti UKMTO-a",
     "reservoirLevels": "Strateški vodostaji",
-    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a"
+    "gridDisruptionClock": "Sat prekida opskrbe električnom energijom u saveznim državama SAD-a",
+    "ukraineSirens": "Sirene u Ukrajini"
   },
   "commands": {
     "prefixes": {
@@ -2526,7 +2527,33 @@
       "byProtocol": "Protokol napada",
       "byVector": "Vektor napada",
       "topTargets": "Zemlje s najviše ciljeva",
-      "infoTooltip": "<strong>Prekidi interneta</strong> Životijedni interni prekidi, DDoS napadi i anomalije u prometu iz globalne mrežne nadzora:<ul><li><strong>Prekidi</strong>: BGP-detektirani kvarovi povezanosti po zemlji</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neuobičajeni obrasci prometa iz Cloudflare Radara</li></ul>"
+      "infoTooltip": "<strong>Prekidi interneta</strong> Prekidi interneta u stvarnom vremenu, DDoS napadi i anomalije prometa iz globalnog nadzora mreže:<ul><li><strong>Prekidi</strong>: Izvještaji o prekidima iz Cloudflare Radara po zemlji, uspoređeni s mjerenjima dostupnosti iz IODA-e kada su dostupni podaci</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neobični uzorci prometa iz Cloudflare Radara</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: cijela zemlja",
+        "radarRegional": "Radar: regionalno",
+        "radarNone": "Nije u Radaru",
+        "band": {
+          "normal": "IODA: normalno",
+          "degraded": "IODA: sniženo",
+          "outage": "IODA: ispad",
+          "blackout": "IODA: potpuni ispad",
+          "unmeasured": "IODA: nije izmjereno"
+        },
+        "verdict": {
+          "agree": "Oba izvora vide prekid",
+          "disagree": "Izvori se ne slažu: IODA čita zemlju kao dostižnu",
+          "partial": "IODA vidi samo mali pad",
+          "regional": "Regionalni ispad; IODA mjeri cijelu zemlju",
+          "iodaOnly": "IODA vidi pad koji Cloudflare Radar ne prijavljuje",
+          "unmeasured": "IODA nema trenutnog očitanja za ovu zemlju"
+        },
+        "ratio": "Dostižnost {{pct}}% od medijana od 28 dana",
+        "allNormal": "IODA čita sve {{count}} izmjerene zemlje kao dostižne",
+        "noneInFocus": "Nema IODA ili Radar prekida u fokusirane zemlje",
+        "caveat": "IODA uspoređuje najnovija očitanja svake zemlje s njezinim 28-dnevnim medijanom. Gašenje koje traje tjednima postaje osnovna vrijednost i čita se kao normalno.",
+        "attribution": "Izvor: IODA, Georgia Tech · ažurirano {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Status usluge</strong> Životijedni operativni status glavnih cloud platformi, financijske infrastrukture i kritičnih internetskih usluga. Preuzeto sa službenih stranica statusa (AWS, Azure, GCP, Cloudflare, burze). Incidenti mogu ukazati na šire događaje prekida.",
@@ -3595,6 +3622,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
+    },
+    "ukraineSirens": {
+      "checking": "Provjera ukrajinskih upozorenja na zračne napade...",
+      "noAlerts": "Nema aktivnih upozorenja u {{total}} praćenih regija",
+      "unavailable": "Feed sirena nije dostupan",
+      "reasonStale": "Vremenski žig upstream feeda je stariji od 10 minuta — ne prikazujem all-clear status.",
+      "reasonFrozen": "Upstream feed upozorenja se čini zamrznut (nema novih aktivnih upozorenja duže od 24 sata).",
+      "reasonOffline": "Nije moguće dosegnuti feed ukrajinskih upozorenja na zračne napade.",
+      "activeSirens": "{{count}} od {{total}} regija pod upaljivanjem sirena za zračni napad",
+      "clearing": "javljanje all-clear statusa",
+      "justNow": "upravo sada",
+      "infoTooltip": "<strong>Sirene u Ukrajini</strong><br>Upozorenja na zračne napade po oblasti iz Ubilling Aerial Alerts, provjera svakih 15 sekundi.<br><br>Isključuje trajna upozorenja iz 2022. (Luhanska oblast, Sevastopolj, Krim) i čuva obrisana upozorenja 90 sekundi da bi se izbjeglo treperenje."
     }
   },
   "popups": {
@@ -4916,7 +4955,9 @@
       "orefSirens1": "Upozorenja o raketama i raketama u izraelskom realnom vremenu",
       "orefSirens2": "Mapiranje zone sirena s klasifikacijom prijetnje",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Upozorenja na zračne napade u realnom vremenu po ukrajinskoj oblasti",
+      "ukraineSirens2": "Feed Kijeva sa DST-tom sa zaštitama od zastarjelosti i zamrznutog upstreama"
     }
   },
   "contextMenu": {

@@ -530,7 +530,8 @@
     "fx": "Döviz kurları",
     "ukmtoIncidents": "UKMTO olayları",
     "reservoirLevels": "Stratejik Su Seviyeleri",
-    "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati"
+    "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati",
+    "ukraineSirens": "Ukrayna Sirenleri"
   },
   "commands": {
     "prefixes": {
@@ -2239,13 +2240,39 @@
       "noCountry": "Konumunuzda ülke yok. Bir yer bulmak için Ara'yı kullanın."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>İnternet Kesintileri</strong> Küresel ağ izlemeden gerçek zamanlı internet kesintileri, DDoS saldırıları ve trafik anormallikleri:<ul><li><strong>Kesintiler</strong>: Ülkeye göre BGP ile tespit edilen bağlantı arızaları</li><li><strong>DDoS</strong>: Protokol ve vektöre göre hacimsel saldırı raporları</li><li><strong>Anormallikler</strong>: Cloudflare Radar'dan olağandışı trafik örüntüleri</li></ul>",
+      "infoTooltip": "<strong>İnternet Kesintileri</strong> Küresel ağ izlemesinden gerçek zamanlı internet kesintileri, DDoS saldırıları ve trafik anomalileri:<ul><li><strong>Kesintiler</strong>: Ülkeye göre Cloudflare Radar kesinti raporları, IODA verisi mevcut olduğunda IODA erişilebilirlik ölçümleriyle karşılaştırılmıştır</li><li><strong>DDoS</strong>: Protokol ve vektöre göre hacimsel saldırı raporları</li><li><strong>Anomaliler</strong>: Cloudflare Radar'dan alışılmadık trafik desenleri</li></ul>",
       "noOutages": "Aktif kesinti tespit edilmedi",
       "noDdos": "DDoS verisi mevcut değil",
       "noAnomalies": "Trafik anomalisi tespit edilmedi",
       "byProtocol": "Saldırı Protokolü",
       "byVector": "Saldırı Vektörü",
-      "topTargets": "En Çok Hedeflenen Ülkeler"
+      "topTargets": "En Çok Hedeflenen Ülkeler",
+      "ioda": {
+        "title": "Cloudflare Radar ve IODA Karşılaştırması",
+        "radarNationwide": "Radar: ülke çapında",
+        "radarRegional": "Radar: bölgesel",
+        "radarNone": "Radar'da değil",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: azalmış",
+          "outage": "IODA: kesinti",
+          "blackout": "IODA: tam kesinti",
+          "unmeasured": "IODA: ölçülmedi"
+        },
+        "verdict": {
+          "agree": "Her iki kaynak da kesintisini görüyor",
+          "disagree": "Kaynaklar anlaşmazlığa düştü: IODA ülkeyi ulaşılabilir olarak okuyor",
+          "partial": "IODA sadece küçük bir düşüş görüyor",
+          "regional": "Bölgesel kesinti; IODA tüm ülkeyi ölçüyor",
+          "iodaOnly": "IODA bir düşüş görüyor ama Cloudflare Radar bunu raporlamıyor",
+          "unmeasured": "IODA'nın bu ülke için güncel bir ölçümü yok"
+        },
+        "ratio": "Ulaşılabilirlik 28 günlük medyanın %{{pct}}'i",
+        "allNormal": "IODA {{count}} ölçülen ülkenin tümünü ulaşılabilir olarak okuyor",
+        "noneInFocus": "Odak ülkelerde IODA veya Radar kesintisi yok",
+        "caveat": "IODA her ülkenin son ölçümlerini 28 günlük medyan değeriyle karşılaştırır. Haftalar süren bir kapanma taban çizgisi haline gelir ve normal olarak görünür.",
+        "attribution": "Kaynak: IODA, Georgia Tech · güncelleme {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Emtialar</strong> Metal ve malzemelere odaklanan, enerji dışı işlem gören emtia akışı. Enerji fiyatları Enerji Kompleksi'nde, makro stres göstergeleri Makro Stres'te yer alır.",
@@ -3491,6 +3518,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Widget Oluşturucu açılamadı. Sayfayı yenileyip tekrar deneyin."
+    },
+    "ukraineSirens": {
+      "checking": "Ukrayna hava saldırısı uyarıları kontrol ediliyor...",
+      "noAlerts": "{{total}} izlenen bölgede aktif uyarı yok",
+      "unavailable": "Siren beslemesi kullanılamıyor",
+      "reasonStale": "Upstream beslemesinin zaman damgası 10 dakikadan eski — temizlik durumu gösterilmiyor.",
+      "reasonFrozen": "Upstream uyarı beslemesi donmuş görünüyor (24 saatten fazla yeni aktif uyarı yok).",
+      "reasonOffline": "Ukrayna hava saldırısı uyarısı beslemesine ulaşılamıyor.",
+      "activeSirens": "{{total}} bölgeden {{count}} tanesi hava saldırısı uyarısı altında",
+      "clearing": "temizleniyor",
+      "justNow": "az önce",
+      "infoTooltip": "<strong>Ukrayna Sirenleri</strong><br>Ubilling Aerial Alerts aracılığıyla oblast başına Ukrayna hava saldırısı uyarıları, her 15 saniyede bir kontrol edilir.<br><br>2022'nin sürekli durma uyarılarını hariç tutar (Luhansk oblastı, Sevastopol, Kırım) ve temizlenmiş uyarıları titreşimi önlemek için 90 saniye bekletir."
     }
   },
   "popups": {
@@ -4882,7 +4921,9 @@
       "orefSirens1": "Gerçek zamanlı İsrail füze ve roket uyarıları",
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Gerçek zamanlı oblast başına Ukrayna hava saldırısı uyarıları",
+      "ukraineSirens2": "DST'ye duyarlı Kyiv beslemesi eski veri ve donmuş upstream korumaları ile"
     }
   },
   "auth": {

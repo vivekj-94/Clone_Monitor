@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **1414 active source hosts** representing **1379 active providers** (**419 structured/API**, **980 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **1417 active source hosts** representing **1382 active providers** (**421 structured/API**, **981 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -98,6 +98,7 @@ This generated inventory covers **1414 active source hosts** representing **1379
 | api.imf.org (api.imf.org) | structured — scripts/_seed-utils.mjs, scripts/backtest-capital-flow-episodes.mjs, scripts/seed-capital-flows.mjs, scripts/seed-gold-cb-reserves.mjs, +1 more |
 | api.indexnow.org (api.indexnow.org) | structured — scripts/seo-indexnow-submit.mjs |
 | api.mercadopublico.cl (api.mercadopublico.cl) | structured — scripts/_global-tender-feeds.mjs |
+| api.notion.com (api.notion.com) | structured — api/notion/oauth/start.ts, scripts/lib/notification-notion.cjs, server/_shared/notion-oauth.ts |
 | api.ossinsight.io (api.ossinsight.io) | Excluded / candidate — No current fetch observed |
 | api.planespotters.net (api.planespotters.net) | structured — server/worldmonitor/military/v1/get-wingbits-live-flight.ts |
 | api.rainviewer.com (api.rainviewer.com) | structured — src/components/DeckGLMap.ts |
@@ -545,6 +546,7 @@ This generated inventory covers **1414 active source hosts** representing **1379
 | International Forum of Sovereign Wealth Funds (www.ifswf.org) | structured — scripts/seed-sovereign-wealth.mjs |
 | International Trade Administration (US Consolidated Screening List) (data.trade.gov) | structured — scripts/_csl-sanctions.mjs |
 | investing.com (investing.com) | feed — scripts/shared/news-catalog.json |
+| IODA (Georgia Tech) (api.ioda.inetintel.cc.gatech.edu) | structured — scripts/lib/ioda-connectivity.mjs |
 | ipinfo.io (ipinfo.io) | structured — scripts/seed-cyber-threats.mjs |
 | ir.lv (ir.lv) | feed — scripts/shared/news-catalog.json |
 | iseas.edu.sg (iseas.edu.sg) | feed — scripts/shared/news-catalog.json |
@@ -866,6 +868,7 @@ This generated inventory covers **1414 active source hosts** representing **1379
 | rss.politico.com (rss.politico.com) | feed — scripts/shared/news-catalog.json |
 | rss.rtbf.be (rss.rtbf.be) | feed — scripts/shared/news-catalog.json |
 | rss.timesofmalta.com (rss.timesofmalta.com) | feed — scripts/shared/news-catalog.json |
+| rss.unian.net (rss.unian.net) | feed — scripts/shared/news-catalog.json |
 | rstp.st (rstp.st) | feed — scripts/shared/news-catalog.json |
 | rt-arb.rttv.com (rt-arb.rttv.com) | feed — src/config/live-video-sources.ts |
 | rt-english.com (rt-english.com) | feed — scripts/shared/news-catalog.json |
@@ -1099,6 +1102,7 @@ This generated inventory covers **1414 active source hosts** representing **1379
 | twitter.com (twitter.com) | structured — src/services/story-share.ts |
 | U.S. Bureau of Economic Analysis (BEA) (apps.bea.gov) | structured — scripts/seed-economic-calendar.mjs |
 | ua.usembassy.gov (ua.usembassy.gov) | structured — scripts/seed-security-advisories.mjs |
+| ubilling.net.ua (ubilling.net.ua) | structured — scripts/ais-relay.cjs |
 | ubpost.mn (ubpost.mn) | feed — scripts/shared/news-catalog.json |
 | ucdpapi.pcr.uu.se (ucdpapi.pcr.uu.se) | structured — scripts/ais-relay.cjs, scripts/seed-ucdp-events.mjs |
 | ugandacoffee.go.ug (ugandacoffee.go.ug) | structured — scripts/lib/food-prices-adapters/ucda.mjs |
@@ -1164,7 +1168,7 @@ This generated inventory covers **1414 active source hosts** representing **1379
 | World Monitor hosted API (api.worldmonitor.app) | feed+structured — api/a2a.ts, api/internal/mcp-grant-mint.ts, api/mcp/downstream.ts, api/mcp/skill-extension/generated.ts, +20 more |
 | World Monitor proxy (proxy.worldmonitor.app) | structured — api/widget-agent.ts, scripts/seed-security-advisories.mjs, src/utils/proxy.ts |
 | World Monitor web app (worldmonitor.app) | structured — api/_agent-metadata.ts, api/a2a.ts, api/ask.ts, api/internal/_mcp-oauth-nonce.ts, +55 more |
-| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +74 more |
+| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +75 more |
 | WorldMonitor test origin (worldmonitor.invalid) | structured — api/_md-url-twin.ts, src/shared/public-rpc-cache.ts, src/utils/dom-utils.ts |
 | worldmonitor.mintlify.dev (worldmonitor.mintlify.dev) | structured — api/docs-mcp.ts, src/config/docs-locale-seo.ts |
 | ws.cso.ie (ws.cso.ie) | structured — scripts/lib/food-prices-adapters/cso.mjs |

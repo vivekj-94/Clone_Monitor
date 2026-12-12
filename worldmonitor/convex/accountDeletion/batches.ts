@@ -9,6 +9,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { cancelWeeklyCountryEmailJobs } from "../followedCountries";
 import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
 import { recomputeEntitlementFromAllSubs } from "../payments/subscriptionHelpers";
@@ -383,6 +384,7 @@ async function eraseFollows(
 
   let writes = 0;
   for (const row of rows) {
+    writes += await cancelWeeklyCountryEmailJobs(ctx, row.weeklyEmail);
     await ctx.db.delete(row._id);
     writes += 1;
     writes += await decrementCountryCountIfSeeded(ctx, row.country);
@@ -724,12 +726,205 @@ async function anonymizeBilling(
   };
 }
 
+const BATCH_BROADCAST_CHUNK_SCAN_LIMIT = 200;
+
+type ChunkScrubState = {
+  status: "pending" | "failed" | "done";
+  cursor: string | null;
+  /** Whether a status was ever persisted, so a fast-path finish can skip writing "done". */
+  persisted: boolean;
+};
+
+const chunkScrubStateValidator = v.object({
+  status: v.union(v.literal("pending"), v.literal("failed"), v.literal("done")),
+  cursor: v.union(v.string(), v.null()),
+});
+
+/**
+ * Strip the recipients `matches` selects from pending/failed (awaiting
+ * reconciliation) batch broadcast chunks. Resumable: `persist` records the
+ * traversal state, which the account path keeps on its deletion row and the
+ * waitlist path carries in its own continuation args. A Convex cursor encodes
+ * an index position, never a recipient address.
+ */
+async function scrubMatchingBatchBroadcastChunks(
+  ctx: MutationCtx,
+  matches: (recipient: Doc<"batchBroadcastChunks">["recipients"][number]) => boolean,
+  state: ChunkScrubState,
+  persist: (next: { status: ChunkScrubState["status"]; cursor: string | null }) => Promise<void>,
+  budget: number,
+): Promise<{ writes: number; done: boolean }> {
+  let status = state.status;
+  if (status === "done") {
+    return { writes: 0, done: true };
+  }
+  if (budget <= 0) {
+    return { writes: 0, done: false };
+  }
+
+  const cursor = state.cursor;
+  let writes = 0;
+
+  // Fast path: when <= BATCH_BROADCAST_CHUNK_SCAN_LIMIT rows exist in a status
+  // (the normal case: zero or a handful of active/failed chunks), scrub both
+  // statuses in a single pass with zero cursor writes. When a status exceeds
+  // BATCH_BROADCAST_CHUNK_SCAN_LIMIT (or already has a persisted cursor), switch
+  // to one .paginate() page per mutation until both indexes are exhausted.
+  while (status === "pending" || status === "failed") {
+    const activeStatus = status;
+    if (cursor === null) {
+      const probe = await ctx.db
+        .query("batchBroadcastChunks")
+        .withIndex("by_status", (q) => q.eq("status", activeStatus))
+        .take(BATCH_BROADCAST_CHUNK_SCAN_LIMIT + 1);
+      if (probe.length <= BATCH_BROADCAST_CHUNK_SCAN_LIMIT) {
+        for (const chunk of probe) {
+          const filtered = chunk.recipients.filter((r) => !matches(r));
+          if (filtered.length !== chunk.recipients.length) {
+            if (writes >= budget) {
+              return { writes, done: false };
+            }
+            await ctx.db.patch(chunk._id, {
+              recipients: filtered,
+              ...(chunk.dispatchedAt !== undefined ? { scrubbedAfterDispatch: true } : {}),
+            });
+            writes += 1;
+          }
+        }
+        if (activeStatus === "pending") {
+          status = "failed";
+          continue;
+        }
+        if (state.persisted) {
+          if (writes >= budget) {
+            return { writes, done: false };
+          }
+          await persist({ status: "done", cursor: null });
+          writes += 1;
+        }
+        return { writes, done: true };
+      }
+    }
+
+    const page = await ctx.db
+      .query("batchBroadcastChunks")
+      .withIndex("by_status", (q) => q.eq("status", activeStatus))
+      .paginate({ cursor, numItems: BATCH_BROADCAST_CHUNK_SCAN_LIMIT });
+
+    for (const chunk of page.page) {
+      const filtered = chunk.recipients.filter((r) => !matches(r));
+      if (filtered.length !== chunk.recipients.length) {
+        if (writes >= budget) {
+          // Leave cursor unadvanced so the next batch finishes the remaining chunks on this page.
+          return { writes, done: false };
+        }
+        await ctx.db.patch(chunk._id, {
+          recipients: filtered,
+          ...(chunk.dispatchedAt !== undefined ? { scrubbedAfterDispatch: true } : {}),
+        });
+        writes += 1;
+      }
+    }
+
+    if (writes >= budget) {
+      return { writes, done: false };
+    }
+
+    if (!page.isDone) {
+      await persist({ status: activeStatus, cursor: page.continueCursor });
+      return { writes: writes + 1, done: false };
+    }
+
+    if (activeStatus === "pending") {
+      await persist({ status: "failed", cursor: null });
+      return { writes: writes + 1, done: false };
+    }
+
+    await persist({ status: "done", cursor: null });
+    return { writes: writes + 1, done: true };
+  }
+
+  return { writes, done: true };
+}
+
+async function scrubBatchBroadcastChunks(
+  ctx: MutationCtx,
+  deletion: DeletionDoc,
+  email: string | undefined,
+  budget: number,
+  resetScrub: boolean,
+): Promise<{ writes: number; done: boolean }> {
+  return await scrubMatchingBatchBroadcastChunks(
+    ctx,
+    (r) => r.targetId === deletion.userId || (!!email && r.normalizedEmail === email),
+    {
+      status: resetScrub ? "pending" : (deletion.batchBroadcastChunkScrubStatus ?? "pending"),
+      cursor: resetScrub ? null : (deletion.batchBroadcastChunkScrubCursor ?? null),
+      persisted: deletion.batchBroadcastChunkScrubStatus !== undefined,
+    },
+    async (next) => {
+      await ctx.db.patch(deletion._id, {
+        batchBroadcastChunkScrubStatus: next.status,
+        batchBroadcastChunkScrubCursor: next.cursor ?? undefined,
+      });
+    },
+    budget,
+  );
+}
+
 async function eraseEmailKeyed(
   ctx: MutationCtx,
   deletion: DeletionDoc,
   budget: number,
 ): Promise<{ writes: number; done: boolean }> {
+  let writes = 0;
   const email = deletion.verifiedEmail;
+
+  // If an operator later supplied confirmed proof after a webhook-only deletion,
+  // clear emailKeyedSkipped and restart chunk traversal with the newly known email.
+  const resetChunkScrub = Boolean(email && deletion.emailKeyedSkipped);
+  if (resetChunkScrub) {
+    await ctx.db.patch(deletion._id, {
+      emailKeyedSkipped: undefined,
+      batchBroadcastChunkScrubStatus: undefined,
+      batchBroadcastChunkScrubCursor: undefined,
+    });
+    writes += 1;
+    if (writes >= budget) return { writes, done: false };
+  }
+
+  // Erase user-targeted batch broadcast stamps by userId regardless of verifiedEmail
+  // so Clerk-webhook deletions (which lack verifiedEmail) never retain email PII.
+  const userBatchStamps = await ctx.db
+    .query("batchBroadcastStamps")
+    .withIndex("by_userId", (q) => q.eq("userId", deletion.userId))
+    .take(budget - writes);
+  for (const row of userBatchStamps) {
+    await ctx.db.delete(row._id);
+    writes += 1;
+    if (writes >= budget) return { writes, done: false };
+  }
+
+  // Strip recipients linked by deletion.userId or verifiedEmail from pending/failed
+  // (awaiting reconciliation) batch broadcast chunks until both indexes are exhausted.
+  const scrubbed = await scrubBatchBroadcastChunks(
+    ctx,
+    deletion,
+    email,
+    budget - writes,
+    resetChunkScrub,
+  );
+  writes += scrubbed.writes;
+  if (!scrubbed.done) return { writes, done: false };
+
+  const leftoverUserStamps = await ctx.db
+    .query("batchBroadcastStamps")
+    .withIndex("by_userId", (q) => q.eq("userId", deletion.userId))
+    .take(1);
+  if (leftoverUserStamps.length > 0) {
+    return { writes, done: false };
+  }
+
   if (!email) {
     // No verified proof of this subject's address was captured before Clerk
     // removed the user — the webhook path never has one. Matching waitlist and
@@ -740,26 +935,26 @@ async function eraseEmailKeyed(
     // amount of re-running the runbook command repairs it. Record it instead.
     if (!deletion.emailKeyedSkipped) {
       await ctx.db.patch(deletion._id, { emailKeyedSkipped: true });
-      return { writes: 1, done: true };
+      return { writes: writes + 1, done: true };
     }
-    return { writes: 0, done: true };
+    return { writes, done: true };
   }
-  // An operator supplied confirmed proof; the gap is closed.
-  if (deletion.emailKeyedSkipped) {
-    await ctx.db.patch(deletion._id, { emailKeyedSkipped: undefined });
+  if (writes >= budget) {
+    return { writes, done: false };
   }
-  return eraseEmailKeyedRows(ctx, {
+  const rows = await eraseEmailKeyedRows(ctx, {
     email,
     userId: deletion.userId,
     refereeTombstone: tombstoneUserId(deletion.userIdHash),
-  }, budget);
+  }, budget - writes);
+  return { writes: writes + rows.writes, done: rows.done };
 }
 
 /**
  * Rows keyed only by a verified address: waitlist sign-ups, contact messages,
- * pending Enterprise invites, and the referral credits naming the address.
- * `userId` is the account erasing them, or undefined for a waitlist-only
- * person, in which case only invites no account has accepted go.
+ * pending Enterprise invites, batch broadcast stamps, and the referral credits
+ * naming the address. `userId` is the account erasing them, or undefined for a
+ * waitlist-only person, in which case only invites no account has accepted go.
  */
 async function eraseEmailKeyedRows(
   ctx: MutationCtx,
@@ -819,6 +1014,16 @@ async function eraseEmailKeyedRows(
     if (writes >= budget) return { writes, done: false };
   }
 
+  const batchStamps = await ctx.db
+    .query("batchBroadcastStamps")
+    .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", email))
+    .take(budget - writes);
+  for (const row of batchStamps) {
+    await ctx.db.delete(row._id);
+    writes += 1;
+    if (writes >= budget) return { writes, done: false };
+  }
+
   const leftoverReg = await ctx.db
     .query("registrations")
     .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email))
@@ -834,9 +1039,17 @@ async function eraseEmailKeyedRows(
     .withIndex("by_email", (q) => q.eq("email", email))
     .collect())
     .filter(ownsInvite);
+  const leftoverStamps = await ctx.db
+    .query("batchBroadcastStamps")
+    .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", email))
+    .take(1);
   return {
     writes,
-    done: leftoverReg.length === 0 && leftoverContact.length === 0 && leftoverInvite.length === 0,
+    done:
+      leftoverReg.length === 0 &&
+      leftoverContact.length === 0 &&
+      leftoverInvite.length === 0 &&
+      leftoverStamps.length === 0,
   };
 }
 
@@ -1162,7 +1375,8 @@ export const completeEmailKeyedErasure = internalMutation({
 /**
  * Erase a waitlist-only person: someone who signed up for the waitlist or wrote
  * to us but has no account. Deletes their waitlist, contact-form, pending
- * invite and referral rows by address, then their Resend contact (#12311).
+ * invite and referral rows by address, strips the address from pending/failed
+ * batch broadcast chunks, then deletes their Resend contact (#12311).
  *
  * Same proof rule as `completeEmailKeyedErasure`: a human confirms out of band
  * that the requester controls the address. An address that belongs to an
@@ -1170,7 +1384,7 @@ export const completeEmailKeyedErasure = internalMutation({
  * Idempotent; reschedules itself until the rows are gone.
  */
 export const eraseWaitlistEmail = internalMutation({
-  args: { verifiedEmail: v.string() },
+  args: { verifiedEmail: v.string(), chunkScrub: v.optional(chunkScrubStateValidator) },
   returns: v.object({
     status: v.union(v.literal("done"), v.literal("continuing"), v.literal("has_account")),
     writes: v.number(),
@@ -1195,7 +1409,7 @@ export const eraseWaitlistEmail = internalMutation({
       .filter((q) => q.eq(q.field("inviteeUserId"), undefined))
       .take(ERASE_WRITE_BUDGET);
     for (const invite of invites) await ctx.db.delete(invite._id);
-    const remaining = ERASE_WRITE_BUDGET - invites.length;
+    let remaining = ERASE_WRITE_BUDGET - invites.length;
     const keyed = remaining > 0
       ? await eraseEmailKeyedRows(ctx, {
         email,
@@ -1205,11 +1419,33 @@ export const eraseWaitlistEmail = internalMutation({
         refereeTombstone: tombstoneUserId(randomTombstoneHex()),
       }, remaining)
       : { writes: 0, done: false };
-    const writes = invites.length + keyed.writes;
-    const done = invites.length < ERASE_WRITE_BUDGET && keyed.done;
+    remaining -= keyed.writes;
+
+    // A stopped or failed registration wave keeps its recipients in
+    // pending/failed chunks; strip this address from them. This runs only
+    // after the registration rows are gone: the runner reads registrations in
+    // the same mutation that inserts a chunk, so no later chunk can pick the
+    // address up again. The traversal state rides in this mutation's own
+    // continuation args (a Convex cursor encodes an index position, not an
+    // address).
+    let chunkScrub: { status: ChunkScrubState["status"]; cursor: string | null } =
+      args.chunkScrub ?? { status: "pending", cursor: null };
+    const scrubbed = keyed.done && remaining > 0
+      ? await scrubMatchingBatchBroadcastChunks(
+        ctx,
+        (r) => r.normalizedEmail === email,
+        { ...chunkScrub, persisted: args.chunkScrub !== undefined },
+        async (next) => { chunkScrub = next; },
+        remaining,
+      )
+      : { writes: 0, done: false };
+    if (scrubbed.done) chunkScrub = { status: "done", cursor: null };
+
+    const writes = invites.length + scrubbed.writes + keyed.writes;
+    const done = invites.length < ERASE_WRITE_BUDGET && scrubbed.done && keyed.done;
     if (!done) {
       await ctx.scheduler.runAfter(0,
-        internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email });
+        internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email, chunkScrub });
       return { status: "continuing" as const, writes };
     }
     const queueId = await ctx.db.insert("pendingResendContactDeletes", {
