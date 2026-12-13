@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const { isIP } = require('node:net');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -97,6 +97,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
+const { createGoogleNewsTransport, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -388,6 +389,28 @@ const OPENSKY_ROUTE = OPENSKY_PROXY_ENABLED ? 'proxy' : 'direct';
 
 const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US exit) — http://user:pass@host:port or host:port:user:pass (Decodo)
 
+// #12377: an alert read through a Google News search links the publisher's
+// article, not a news.google.com redirect, when Google names one on a site the
+// catalog searches. publishNotificationEvent asks only for a message it sends
+// (a won claim, or a repeat teed to API subscribers). Any failure keeps the
+// Google link.
+const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-catalog.json'));
+const googleNewsAlertLinks = new Map();
+const googleNewsAlertTransport = createGoogleNewsTransport({
+  fetchImpl: (...args) => globalThis.fetch(...args),
+  proxyFetchImpl: PROXY_URL ? proxyFetch : null,
+  proxy: PROXY_URL ? { ...parseProxyUrl(PROXY_URL), tls: true } : null,
+});
+async function alertArticleLink(link) {
+  const { link: resolved, outcome } = await resolveGoogleNewsArticleLink(link, {
+    transport: googleNewsAlertTransport,
+    allowedHosts: GOOGLE_NEWS_ALERT_SITE_HOSTS,
+    cache: googleNewsAlertLinks,
+  });
+  if (outcome !== 'not-google' && outcome !== 'cached') console.log(`[Notify] Google News alert link: ${outcome}`);
+  return resolved;
+}
+
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
 // user:pass@host:port, a proxy URL, or a Decodo login (host:port:user:pass),
@@ -631,6 +654,13 @@ function upstashSet(key, value, ttlSeconds) {
 function upstashExpire(key, ttlSeconds) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
+    let settled = false;
+    const done = (value) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const body = JSON.stringify(['EXPIRE', key, String(ttlSeconds)]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
@@ -646,12 +676,15 @@ function upstashExpire(key, ttlSeconds) {
       resp.on('end', () => {
         try {
           const parsed = JSON.parse(data);
-          resolve(parsed?.result === 1);
-        } catch { resolve(false); }
+          done(parsed?.result === 1);
+        } catch { done(false); }
       });
+      resp.on('aborted', () => done(false));
+      resp.on('error', () => done(false));
+      resp.on('close', () => { if (!resp.complete) done(false); });
     });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => done(false));
+    req.on('timeout', () => { req.destroy(); done(false); });
     req.end(body);
   });
 }
@@ -1134,7 +1167,7 @@ async function settleNotificationPublishes() {
   while (dedupKeyPublishes.size > 0) await Promise.all(dedupKeyPublishes.values());
 }
 
-async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false }) {
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1176,7 +1209,15 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         const eventId = occurrenceEventIdFor(eventType, payload, publishedAt);
         if (eventId) payload = { ...payload, eventId };
       }
-      const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt });
+      // resolveLink runs only for a message that is about to be sent, after the
+      // event id is fixed, so the id never depends on whether it resolved.
+      const message = async () => JSON.stringify({
+        eventType,
+        payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
+        severity: dedupDecision.severity,
+        ...(variant ? { variant } : {}),
+        publishedAt,
+      });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
         console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
@@ -1188,10 +1229,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg);
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, await message());
         }
         return true;
       }
+      const msg = await message();
       const ok = await upstashLpush('wm:events:queue', msg);
       if (ok) {
         unreleasedDedupClaims.delete(dedupKey);
@@ -3551,6 +3593,18 @@ async function ucdpDiscoverVersion() {
 // backup cron stay byte-identical in behaviour; only the transport differs.
 
 async function seedUcdpEvents() {
+  let canonicalPublished = false;
+  const extendUcdpTtls = async () => {
+    // Extend all three UCDP data keys and their seed-metas without advancing
+    // fetchedAt, so an upstream outage keeps last-good data alive while
+    // /api/health still reflects actual data age.
+    try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-events-bootstrap:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('conflict:ucdp-country-months:v1', UCDP_TTL_SECONDS); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-events-bootstrap', 604800); } catch {}
+    try { await upstashExpire('seed-meta:conflict:ucdp-country-months', 604800); } catch {}
+  };
   try {
     const { version } = await ucdpDiscoverVersion();
     const nowMs = Date.now();
@@ -3578,7 +3632,7 @@ async function seedUcdpEvents() {
     // of overwriting with stale/empty data. This preserves the last known good payload.
     if (allEvents.length === 0 && failedPages > 0) {
       console.warn(`[UCDP] All ${failedPages} annual pages failed, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       // Do NOT update seed-meta: health should reflect actual data freshness, not this failed attempt
       return;
     }
@@ -3667,7 +3721,7 @@ async function seedUcdpEvents() {
     // Partial success but 0 events after filtering: extend TTL, don't overwrite
     if (capped.length === 0) {
       console.warn(`[UCDP] 0 events after filtering (failed pages: ${failedPages}), extending existing key TTL`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
@@ -3701,12 +3755,18 @@ async function seedUcdpEvents() {
     }, window);
     if (keepCached) {
       console.warn(`[UCDP] Window refresh cannot replace the cached frontier, extending existing key TTL (preserving last good data)`);
-      try { await upstashExpire(UCDP_REDIS_KEY, UCDP_TTL_SECONDS); } catch {}
+      await extendUcdpTtls();
       return;
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
     const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    if (!ok) {
+      console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
+      await extendUcdpTtls();
+      return;
+    }
+    canonicalPublished = true;
     // Content-age trio: api/health.js treats the presence of maxContentAgeMin as
     // the opt-in signal and reports STALE_CONTENT once the newest event outruns
     // the budget. Without it a silently dead candidate merge is invisible —
@@ -3792,6 +3852,7 @@ async function seedUcdpEvents() {
     if (ucdpPrevAlertedIds.size > 500) ucdpPrevAlertedIds.clear();
   } catch (e) {
     console.warn('[UCDP] Seed error:', e?.message || e);
+    if (!canonicalPublished) await extendUcdpTtls();
   }
 }
 
@@ -6354,6 +6415,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
+      // #12377: a Google News redirect becomes the publisher's article link.
+      resolveLink: alertArticleLink,
     }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
 

@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import type { UmamiRequestCoordinator } from "./adapters/umami";
 
 export const READOUT_VERDICTS = ["PASS", "KILL", "INCONCLUSIVE", "BROKEN"] as const;
 export type ReadoutVerdict = (typeof READOUT_VERDICTS)[number];
@@ -12,6 +13,7 @@ export const ADAPTER_KINDS = [
   "redis-shadow",
   "gsc-snapshot",
   "convex-table",
+  "axiom",
 ] as const;
 export type AdapterKind = (typeof ADAPTER_KINDS)[number];
 
@@ -250,6 +252,7 @@ export interface SpecRunContext {
   runQuery?: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
   previousSnapshot?: unknown;
   env?: Record<string, string | undefined>;
+  umamiCoordinator?: UmamiRequestCoordinator;
 }
 
 export interface SpecActiveGateResult {

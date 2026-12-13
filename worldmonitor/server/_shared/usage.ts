@@ -134,15 +134,13 @@ export type RequestReason =
   // Distinct from auth_401 so a backend outage never reads as a wave of
   // invalid credentials.
   | 'auth_unavailable'
-  // MCP refusal reasons emitted on HTTP 200 isError:true refusals and
-  // start_upgrade HTTP 200 -32002 business refusals so funnel drop-off is never
-  // misclassified as reason:'ok'.
+  // MCP refusal reasons emitted on HTTP 200 isError:true refusals so funnel
+  // drop-off is never misclassified as reason:'ok'.
   | 'mcp_refusal_upgrade_required'
   | 'mcp_refusal_allowance_exhausted'
   | 'mcp_refusal_payment_failed'
   | 'mcp_refusal_quota_exceeded'
   | 'mcp_refusal_lapsed_subscription'
-  | 'mcp_refusal_start_upgrade'
   // First-party /mcp-upgrade context verdicts (api/internal/mcp-upgrade-context.ts).
   | 'mcp_upgrade_eligible'
   | 'mcp_upgrade_already_active'
@@ -230,7 +228,7 @@ export interface RequestEvent {
   // allowance and bills as overage. Null when not counted on an account pool.
   overage: boolean | null;
   // Bounded MCP denial/refusal reason token (e.g. 'upgrade-required',
-  // 'allowance-exhausted', 'already-subscribed'); null on REST and non-refusal rows.
+  // 'allowance-exhausted'); null on REST and non-refusal rows.
   denial_reason: string | null;
   // Bounded upgrade plan offered on a non-ChatGPT MCP refusal (e.g.
   // 'pro_monthly_mcp'); null on REST, non-refusal, and inform-only ChatGPT rows.
@@ -663,16 +661,20 @@ type ALSLike<T> = {
 };
 
 let scopeStore: ALSLike<UsageScope> | null = null;
+// Cache the promise, not the store: requests that arrive together on a cold
+// worker must share one store, or the earlier ones run inside a store that
+// getUsageScope() no longer reads.
+let scopeStorePromise: Promise<ALSLike<UsageScope> | null> | null = null;
 
-async function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
-  if (scopeStore) return scopeStore;
-  try {
-    const mod = await import('node:async_hooks');
-    scopeStore = new mod.AsyncLocalStorage<UsageScope>();
-    return scopeStore;
-  } catch {
-    return null;
-  }
+function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
+  scopeStorePromise ??= import('node:async_hooks').then(
+    (mod) => {
+      scopeStore = new mod.AsyncLocalStorage<UsageScope>();
+      return scopeStore;
+    },
+    () => null,
+  );
+  return scopeStorePromise;
 }
 
 export async function runWithUsageScope<R>(scope: UsageScope, fn: () => R | Promise<R>): Promise<R> {
