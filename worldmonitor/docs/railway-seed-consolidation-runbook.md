@@ -1679,20 +1679,36 @@ On `seed-public-safety-incidents` only, set `OPENROUTER_API_KEY` and an explicit
 Leave the start blank to disable it. Keep the timestamp fixed across deployments.
 Changing it starts a separate trial with a fresh budget. This is independent of the AIS relay.
 
+To add `google/gemini-decision-2` alongside Jev for the remainder of this trial,
+copy the exact Jev start value into `FRANCE_GEMINI_SHADOW_FOR_TRIAL_UTC`.
+A blank or mismatched value keeps Gemini off. Clear only this second variable to
+return to Jev alone. Never move the original start to enable Gemini. Both use
+the same OpenRouter credential, sanitized input and categories. Gemini's prompt
+explicitly includes newly reported serious violence even if it has ended.
+
+**Rollback.** If Gemini was ever enabled, run the report from a checkout that
+supports both models until the trial hash expires, even if you clear the Gemini
+setting or roll back the worker. An interruption can leave a Gemini result
+without a Jev result. The Jev-only CLI counts that row as a completed Jev
+comparison and can report a false disagreement. Rerun affected reports with
+the updated CLI while the hash still exists. No replay or migration is needed.
+
 After publication, the worker compares the classifier's inclusion and class with
 `typesafe/jev-1.14` via OpenRouter Decisions. Only eligible French-language reports
 from French feeds ingested during the trial and in the last two hours qualify.
 The input is the title (500 characters maximum) and up to 240 permitted snippet
 characters. The worker redacts personal addresses before clipping and hashing
 these fields and skips empty inputs or addresses that span both fields.
-Before each group of up to four requests, it reloads URL revocations. Revoked
+Before each group of up to four reports, it reloads URL revocations. Revoked
 or expired reports and groups with failed or invalid revocation reads consume
 reservations without a model call. Revocation cannot recall requests already sent.
 This measures feed decisions before geolocation and merging.
 It cannot change pins, alerts, or freshness.
 
 Each run considers the newest 500 candidates and reserves up to 48 unseen inputs,
-with 4 concurrent requests, a 4-second request timeout and a 20-second model budget.
+with up to four concurrent requests per model, a four-second timeout per request
+and a shared 20-second model budget. Each new reservation permits one paid call
+per enabled model. Earlier Jev reservations are never replayed for Gemini.
 The trial stops at 4,000 reservations. Failed or interrupted requests consume a
 reservation to prevent duplicate charges. The private hash expires 24 hours after
 the trial ends. It contains no article text. Each field is the SHA-256 hex digest
@@ -1703,8 +1719,17 @@ With the same start timestamp and Upstash credentials, run
 `node scripts/report-france-jev-shadow.mjs` for agreement counts, errors, pending
 reservations, reported USD cost and successful request latency. Add
 `--disagreements` for individual hashes and decisions. Pending includes interrupted
-runs. Missing costs and pending reservations make the reported total incomplete.
-Review disagreements against independently labeled reports before judging accuracy.
+runs. Each paired result is saved as it arrives. Top-level `pending` counts
+reservations without a Jev result. `gemini.pending` counts Jev results still
+waiting for Gemini, excluding historical Jev-only rows. Missing costs and pending
+reservations make the reported total incomplete.
+Top-level metrics cover Jev across the trial. `gemini` reports its own costs,
+errors, latency and agreement with the rules. Sum both reported USD fields for
+combined spend. `paired` counts only rows where both models succeeded and
+compares them with each other and the rules on that same subset. The worker
+adds Gemini's result to the existing private row. The reader includes differences
+from either model in `--disagreements`. Review disagreements against independently
+labeled reports before judging accuracy.
 
 #### Other standalone crons
 
@@ -1722,7 +1747,7 @@ Review disagreements against independently labeled reports before judging accura
 | seed-hs2-chokepoint-exposure | `node scripts/seed-hs2-chokepoint-exposure.mjs` | periodic (TTL-extended) | HS2 chokepoint trade-exposure (derived) |
 | seed-service-statuses | `node scripts/seed-service-statuses.mjs` | **planned — not provisioned** | Service-status warm-ping; primary seeder is the AIS relay loop |
 | seed-live-video-resolved | `node seed-live-video-resolved.mjs` | **`0 */6 * * *` (verified 2026-09-24)** (health budget 1080 min) | The video each catalog YouTube channel has live now, for the Live News and Live Webcams players (#8545); scripts-root service `11581ac4-24ea-4cfc-bf17-471e41305364` (Railpack, `rootDirectory` `scripts`), reads channel `/live` pages direct, and through `LIVE_VIDEO_PROXY_URL` or `PROXY_URL` only for a page the direct read could not answer |
-| seed-ioda-connectivity | `node seed-ioda-connectivity.mjs` | **`*/30 * * * *` (provisioned 2026-12-12, service `9e2f61e7-7bf9-4f7e-b110-df0635d7913f`)** (health budget 120 min) | IODA reachability band per watchlist country (`infra:ioda-connectivity:v1`), compared with Cloudflare Radar outages in the Internet Disruptions panel and returned by `get_infrastructure_status` (#12367); two batched raw-signal requests (active probing and BGP) covering all watchlist countries per run |
+| seed-ioda-connectivity | `node seed-ioda-connectivity.mjs` | **`*/30 * * * *` (provisioned 2026-12-12, service `9e2f61e7-7bf9-4f7e-b110-df0635d7913f`)** (health budget 120 min) | IODA reachability band per watchlist country (`infra:ioda-connectivity:v1`), compared with Cloudflare Radar outages in the Internet Disruptions panel and returned by `get_infrastructure_status` (#12367); two batched raw-signal requests per run (the last day of active probing and BGP), plus six a day to refresh the saved 28-day medians in `infra:ioda-baseline:v1` (up to 20 countries each, the most IODA accepts for a 28-day window) |
 | seed-media-framing | `node seed-media-framing.mjs` | **`*/30 * * * *` (provisioned 2026-12-06, service `e4e23fc3-528c-4c6a-b8f1-f9751ea9169b`)** (health budget 120 min) | Framing labels (favorable, neutral, critical, hostile) for media perspective headlines (#11384), one `news:media-framing:v1:<ISO2>` key per subject country; at most 60 headline batches per run, with up to three OpenRouter requests per batch including fallbacks |
 | seed-no2-activity | `node seed-no2-activity.mjs` | **`20 6 * * *` (provisioned 2026-10-27, service `359e5bd7-4160-41d6-8792-f4aff20a3006`)** (health budget 4320 min) | Global Sentinel-5P TROPOMI tropospheric NO2 activity dataset: 199 regions (167 countries from the repository geometry plus 32 industrial clusters), each with a year-over-year direction against the same window in the prior three years; the China activity nowcast reads the four Chinese clusters as its atmosphere family (#9722). 199 CDSE Statistical API refresh requests per run plus up to 90 backfill chunks (about 6,200 requests and 600 PU a month steady state, 1,700 requests and 2,800 PU one-time backfill); needs `CDSE_CLIENT_ID`/`CDSE_CLIENT_SECRET` |
 | seed-imd-cyclone-marine | `node seed-imd-cyclone-marine.mjs` | **`*/15 * * * *` (verified 2026-09-05)** | Official IMD sea-area and coastal marine bulletins from public pages; scripts-root Nixpacks service `5f943d96-5f89-4817-941b-fdc36b71722e` |

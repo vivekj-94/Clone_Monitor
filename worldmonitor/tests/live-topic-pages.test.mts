@@ -10,7 +10,7 @@ import {
   liveTopicReading,
   liveTopicRpcPath,
 } from '../scripts/live-pages/index.mjs';
-import { finiteNumber, liveSectionMarkers, replaceLiveSection } from '../scripts/live-pages/common.mjs';
+import { finiteNumber, liveSectionMarkers, replaceLiveSection, replaceLiveTopicHead } from '../scripts/live-pages/common.mjs';
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
 import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 import { isPublicSharedRpcRequest, LIVE_TOPIC_RPC_PATHS } from '../src/shared/public-rpc-cache.ts';
@@ -361,6 +361,24 @@ describe('live topic sections', () => {
     assert.equal(replaceLiveSection(`${start}1${end}${start}2${end}`, 'x', 'new'), null);
   });
 
+  it('replaces live head tags only before </head>, ignoring body <title> tags and failing open on malformed heads', () => {
+    const head = '<head><title>Old</title><meta name="description" content="Old desc"><meta property="og:title" content="Old"><meta property="og:description" content="Old desc"><meta name="twitter:title" content="Old"><meta name="twitter:description" content="Old desc"></head>';
+    const body = '<body><svg><title>Fiji</title><title>Tanzania</title></svg></body>';
+    const meta = { title: 'New & Live', description: 'Live desc <1>' };
+    const updated = replaceLiveTopicHead(`<!doctype html><html>${head}${body}</html>`, meta);
+    assert.match(updated, /<head><title>New &amp; Live<\/title><meta name="description" content="Live desc &lt;1&gt;"><meta property="og:title" content="New &amp; Live"><meta property="og:description" content="Live desc &lt;1&gt;"><meta name="twitter:title" content="New &amp; Live"><meta name="twitter:description" content="Live desc &lt;1&gt;"><\/head>/);
+    assert.ok(updated.endsWith(`${body}</html>`), 'body SVG titles stay untouched');
+
+    const noHeadClose = `<!doctype html><html>${head.replace('</head>', '')}<body><p>ok</p></body></html>`;
+    assert.equal(replaceLiveTopicHead(noHeadClose, meta), noHeadClose, 'fails open without </head>');
+
+    const dupHeadTitle = `<!doctype html><html>${head.replace('<title>Old</title>', '<title>Old</title><title>Dup</title>')}${body}</html>`;
+    assert.equal(replaceLiveTopicHead(dupHeadTitle, meta), dupHeadTitle, 'fails open on duplicate <title> inside <head>');
+
+    const missingLastMeta = `<!doctype html><html>${head.replace('<meta name="twitter:description" content="Old desc">', '')}${body}</html>`;
+    assert.equal(replaceLiveTopicHead(missingLastMeta, meta), missingLastMeta, 'fails open when any required head meta tag is missing');
+  });
+
   const pageTpl = {
     escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
     absoluteUrl: (base: string, path: string) => new URL(path, base).href,
@@ -409,6 +427,8 @@ describe('live topic sections', () => {
     assert.doesNotMatch(built, /right now/i);
     assert.match(built, /latest confirmed disruption ended on Oct 15, 2026/i);
 
+    assert.match(built, /<p class="lede">[^<]*Instagram or Azure, are not counted here\.<\/p>/);
+
     const emptyRecord = liveTopicReading(topic, { fetchedAt: NOW, outages: [] }, NOW);
     const emptyLiveSection = topic.renderSection(emptyRecord, { live: true });
     assert.doesNotMatch(emptyLiveSection, /Live reading|right now/i);
@@ -442,6 +462,17 @@ describe('live topic sections', () => {
     assert.equal(midnightRecord.latestEndedAt, null);
     assert.equal(midnightRecord.outages[0]?.endedAt, null);
     assert.equal(midnightRecord.outages[0]?.ongoing, true);
+  });
+});
+
+describe('internet outages scope', () => {
+  it('points to Service Status for cloud outages in every reading state', () => {
+    const topic = page('internet-outages');
+    const ongoing = liveTopicReading(topic, outagesPayload(), NOW);
+    const none = liveTopicReading(topic, { fetchedAt: NOW, outages: [] }, NOW);
+    for (const record of [ongoing, none, null]) {
+      assert.match(topic.renderSection(record, { live: true }), /href="https:\/\/tech\.worldmonitor\.app\/dashboard">Service Status panel/);
+    }
   });
 });
 
@@ -562,7 +593,7 @@ ${topic.renderSection(null, { live: false })}
       escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
       absoluteUrl: (base: string, path: string) => new URL(path, base).href,
       breadcrumbLd: () => ({}),
-      pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+      pageDocument: ({ title, body }: { title: string; body: string }) => `<!doctype html><html><head><title>${title}</title><meta name="description" content="built"><meta property="og:title" content="built"><meta property="og:description" content="built"><meta name="twitter:title" content="built"><meta name="twitter:description" content="built"></head><body><main>${body}</main></body></html>`,
     };
     const builtPage = renderLiveTopicPage({ page: outages, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl });
     const endedAt = Date.now() - 2 * DAY;
@@ -584,6 +615,8 @@ ${topic.renderSection(null, { live: false })}
     assert.doesNotMatch(html, /Live reading/);
     assert.doesNotMatch(html, /right now/i);
     assert.match(html, /latest confirmed disruption ended on /i);
+    assert.match(html, /<title>Internet Outages by Country &amp; Network: None Ongoing<\/title>/);
+    assert.match(html, /<meta name="description" content="Cloudflare Radar lists no ongoing country or network outage\.[^"]*are not counted\./);
   });
 
   it('stamps live title and description on fear-and-greed and national-debt when fresh, keeping meta lengths bounded', async () => {
@@ -693,8 +726,23 @@ ${topic.renderSection(null, { live: false })}
       outages: [outagesPayload(NOW - 20 * 60_000).outages[0]],
     };
     const zeroOutagesMeta = outagesLiveMeta(outagesPage.record(endedOnlyPayload, NOW))!;
-    assert.equal(zeroOutagesMeta.title, 'Internet Outages Worldwide: 0 Ongoing | World Monitor');
-    assert.doesNotMatch(`${zeroOutagesMeta.title} ${zeroOutagesMeta.description}`, /\b(?:live|right now)\b/i);
+    assert.equal(zeroOutagesMeta.title, 'Internet Outages by Country & Network: None Ongoing');
+    assert.equal(
+      zeroOutagesMeta.description,
+      'Cloudflare Radar lists no ongoing country or network outage. App and cloud outages (Instagram, Azure) are not counted. Latest ended Oct 15, 2026 (Namibia).',
+    );
+    const longCountryMeta = outagesLiveMeta(outagesPage.record({
+      ...endedOnlyPayload,
+      outages: [{ ...endedOnlyPayload.outages[0], country: 'Saint Vincent and the Grenadines' }],
+    }, NOW))!;
+    assert.match(longCountryMeta.description, /are not counted\. Latest ended Oct 15, 2026\.$/, 'drops the country rather than cutting the sentence');
+    const noOutagesMeta = outagesLiveMeta(outagesPage.record({ fetchedAt: NOW, outages: [] }, NOW))!;
+    assert.match(noOutagesMeta.description, /are not counted\.$/);
+    for (const meta of [zeroOutagesMeta, longCountryMeta, noOutagesMeta]) {
+      assert.ok(meta.title.length <= 60);
+      assert.ok(meta.description.length <= 160, `zero-state description length ${meta.description.length}`);
+      assert.doesNotMatch(`${meta.title} ${meta.description}`, /\b(?:live|right now)\b/i);
+    }
 
     const marketsPage = page('prediction-markets');
     const marketsLiveMeta = (marketsPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
