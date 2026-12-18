@@ -27,6 +27,7 @@ export class DigestLifecycle implements GatewayCtx {
   private readonly outcomes: Partial<Record<FeedRefreshOutcome | 'expired', number>> = {};
   private status?: number;
   private count = 0;
+  private coalesced = 0;
 
   constructor(private readonly platform: GatewayCtx) {
     this.timer = this.scheduleSnapshot(SLOW_MS);
@@ -85,8 +86,12 @@ export class DigestLifecycle implements GatewayCtx {
     };
   }
 
+  recordCoalescedRefresh(): void {
+    this.coalesced++;
+  }
+
   private refreshSnapshot() {
-    if (!this.active.size && !Object.keys(this.outcomes).length) return undefined;
+    if (!this.coalesced && !this.active.size && !Object.keys(this.outcomes).length) return undefined;
     const pending: Partial<Record<RefreshStage, { count: number; oldest_ms: number }>> = {};
     const now = performance.now();
     for (const { stage, since } of this.active) {
@@ -94,7 +99,7 @@ export class DigestLifecycle implements GatewayCtx {
       group.count++;
       group.oldest_ms = Math.max(group.oldest_ms, Math.round(now - since));
     }
-    return { pending, max_ms: this.maxMs, outcomes: this.outcomes };
+    return { pending, max_ms: this.maxMs, outcomes: this.outcomes, coalesced: this.coalesced || undefined };
   }
 
   mark(stage: Stage): void {
@@ -131,6 +136,7 @@ export class DigestLifecycle implements GatewayCtx {
   private report(event: 'gateway' | 'slow' | 'stalled' | 'drained'): void {
     console.info('[digest-lifecycle] ' + JSON.stringify({
       event, lifecycle_id: this.lifecycleId, elapsed_ms: Math.round(performance.now() - this.start),
+      execution_region: process.env.VERCEL_REGION ?? 'unknown',
       status: this.status, stage_start_ms: this.stages, pending: this.pending, refresh: this.refreshSnapshot(),
     }));
   }
