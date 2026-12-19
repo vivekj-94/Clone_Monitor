@@ -51,6 +51,11 @@ shape (hourly values S01 to S24, then a signed row) instead of the
 `DATUMVREME` rows; its first row equals the realised row in
 `ems-realised-2026-11-24.json`.
 
+`ems-realised-2026-12-16-fatal.txt` is EMS's unmodified `dload/get_results.php`
+response for 16 December, captured on 2026-12-18. From 2026-12-16 the endpoint
+answered every day with this PHP fatal error, so the seeder reads the day's
+consolidated row from `aload/get_results.php` instead.
+
 `ems-live-2026-12-08-gap.json` is EMS's unmodified `aload/get_results.php`
 response for 8 December, captured on 2026-12-08 with a WorldMonitor
 User-Agent. It skips the 14:00 local hour: row `20261208_14` (13:00) is
@@ -61,11 +66,13 @@ Batch 3 fixtures (#10051) were captured on 2026-11-02 with the WorldMonitor
 User-Agent. `qatarenergy-items.json`, `erb-items-2026-11.json`,
 `anptl-items-2026-10-20.json` and `doe-ncr-items-2026-10-27.json` hold the text
 items extracted from every page of the provider PDFs. `erb-posts.json`,
-`anptl-posts.json`, `anptl-post-12450.json`, `npa-media-*.json` and
+`anptl-posts.json`, `anptl-post-12450.json` and
 `sonabhy-tarifs.json` are unmodified REST responses. `npa-expump-2026-10-16.json`
-holds the newest sheet of the ex-pump workbook and
-`npa-indicators-2026-10-20.json` the indicator sheet, as cell values with dates
+holds the newest sheet of the ex-pump workbook, as cell values with dates
 stored as `{ "date": ISO }`; the tests rebuild workbooks from these rows.
+`npa-documents-expump.json` is the unmodified first page of NPA's
+industry-data documents portal (`NPA_DOCUMENTS_URL`), captured on 2026-12-19
+after the portal replaced the WordPress media library.
 `sonabhy-page.html` keeps only the page's Nuxt state script tag and
 `sonabhy-state.js` is that state. `zera-home.html` is trimmed to the price
 widget, `creg-page.html` to the three newest price tables, `doe-ncr-page.html`

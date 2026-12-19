@@ -1173,11 +1173,33 @@ export function decodeFeedBody(bytes: Uint8Array, contentType: string | null): s
   return new TextDecoder().decode(bytes);
 }
 
+// A transport can leave fetch pending after abort. Stop waiting for headers
+// on the same signal as the body reader, and discard any late response.
+async function fetchRssHeaders(url: string, headers: HeadersInit, signal: AbortSignal): Promise<Response> {
+  const request = fetch(url, { headers, signal });
+  let onAbort: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([aborted, request]);
+  } catch (error) {
+    if (signal.aborted) {
+      void request.then(resp => resp.body?.cancel()).catch(() => {});
+    }
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', onAbort!);
+  }
+}
+
 async function fetchRssText(
   url: string,
   signal: AbortSignal,
   validators?: FeedValidators,
-  mark?: (stage: RefreshStage) => void,
+  mark?: (stage: RefreshStage, chars?: number) => void,
 ): Promise<RssTextResult> {
   const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
 
@@ -1190,7 +1212,7 @@ async function fetchRssText(
     if (validators?.etag) headers['If-None-Match'] = validators.etag;
     if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;
     mark?.('direct_headers');
-    const resp = await fetch(url, { headers, signal: controller.signal });
+    const resp = await fetchRssHeaders(url, headers, controller.signal);
     if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
     if (!resp.ok) {
       // The finally block clears the fetch timer. Discard the unread body
@@ -1229,7 +1251,7 @@ interface RelayTextResult {
 }
 
 /** The Railway relay leg: a different IP for feeds that block Vercel. */
-async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: RefreshStage) => void): Promise<RelayTextResult> {
+async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: RefreshStage, chars?: number) => void): Promise<RelayTextResult> {
   const relayBase = getRelayBaseUrl();
   if (!relayBase) return { text: null, attempted: false, status: null, failure: null, bodyShape: 'no-relay' };
   const relayUrl = `${relayBase}/rss?url=${encodeURIComponent(url)}`;
@@ -1237,10 +1259,7 @@ async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: Re
   let status: number | null = null;
   try {
     mark?.('relay_headers');
-    const resp = await fetch(relayUrl, {
-      headers: getRelayHeaders({ Accept: RSS_ACCEPT }),
-      signal: controller.signal,
-    });
+    const resp = await fetchRssHeaders(relayUrl, getRelayHeaders({ Accept: RSS_ACCEPT }), controller.signal);
     status = resp.status;
     if (!resp.ok) {
       void resp.body?.cancel().catch(() => {});
@@ -1320,9 +1339,13 @@ function storedFeed(entry: ParseResult) {
   return process.env.RSS_FEED_COMPRESSION === '1' ? encodeFeedEntry(entry) : entry;
 }
 
-async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
-  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !isRedisConfigured()) return;
+function retentionSource(feedUrl: string) {
   const spec = getEuPublicSafetySourceByUrl(feedUrl);
+  return spec && process.env.LOCAL_API_MODE !== 'tauri-sidecar' && isRedisConfigured() ? spec : undefined;
+}
+
+async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
+  const spec = retentionSource(feedUrl);
   if (!spec) return;
   try {
     const parsed = parseFeedReportsForRetention(xml, spec, {
@@ -1619,7 +1642,7 @@ export async function refreshFeedCache(
   variant: string,
   cached: ParseResult,
   signal: AbortSignal = AbortSignal.timeout(FEED_TIMEOUT_MS * 2),
-  mark?: (stage: RefreshStage) => void,
+  mark?: (stage: RefreshStage, chars?: number) => void,
 ): Promise<FeedRefreshOutcome> {
   const cacheKey = rssFeedCacheKey(variant, feed.url);
   mark?.('lock');
@@ -1647,7 +1670,7 @@ export async function refreshFeedCache(
     text = relay.text;
     source = 'relay';
   }
-  mark?.('parse');
+  mark?.('parse', text.length);
   const parsed = parseRssXml(text, feed, variant);
   // parsedTotal counts titled entries before the date gates, so it can be
   // positive with nothing usable. Only a parse with items replaces a healthy one.
@@ -1667,6 +1690,14 @@ export async function refreshFeedCache(
   return 'updated';
 }
 
+function feedHostForLog(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return 'invalid-url';
+  }
+}
+
 let refreshesRunning = 0;
 const refreshQueue: Array<() => void> = [];
 
@@ -1676,14 +1707,18 @@ const refreshQueue: Array<() => void> = [];
  * undefined without running: the next build that reads the feed schedules it
  * again. A finishing task hands its slot straight to the next waiter, so the
  * running count never passes the cap.
+ *
+ * Tasks start as soon as a slot is free, while the digest is still being
+ * built. A worker pauses once its last response is sent (#12691), so work
+ * held back until then can sit unrun until the 300 s limit (#12439).
  */
 async function withRefreshSlot<T>(
   task: () => Promise<T>,
   queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
 ): Promise<T | undefined> {
-  let queuedUntil: number | undefined;
+  let deadline: { wall: number; elapsed: number } | undefined;
   if (refreshesRunning >= FEED_REFRESH_CONCURRENCY) {
-    queuedUntil = Date.now() + queueWaitMs;
+    deadline = { wall: Date.now() + queueWaitMs, elapsed: performance.now() + queueWaitMs };
     const acquired = await new Promise<boolean>((resolve) => {
       const waiter = (): void => {
         clearTimeout(timer);
@@ -1703,7 +1738,8 @@ async function withRefreshSlot<T>(
   try {
     // A busy worker can hand off a slot before the expiry timer fires.
     // Return through finally so the next waiter still gets the slot.
-    if (queuedUntil !== undefined && Date.now() >= queuedUntil) return undefined;
+    // The elapsed clock also catches a wall-clock rollback during that race.
+    if (deadline && (Date.now() >= deadline.wall || performance.now() >= deadline.elapsed)) return undefined;
     return await task();
   } finally {
     const next = refreshQueue.shift();
@@ -1751,7 +1787,7 @@ function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseRes
   // A lost invocation must not suppress future builds indefinitely.
   const until = now + FEED_REFRESH_QUEUE_WAIT_MS;
   scheduledRefreshes.set(cacheKey, until);
-  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh() : undefined;
+  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh(feedHostForLog(feed.url)) : undefined;
   const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark))
     .catch(() => 'failed' as const)
     .finally(() => {
