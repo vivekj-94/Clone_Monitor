@@ -13486,6 +13486,20 @@
       ]
     },
     {
+      "host": "stats.wto.org",
+      "provider": "api.wto.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit stats.wto.org and link to the original upstream API/dataset.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_wto-bulk-flows.mjs"
+        }
+      ]
+    },
+    {
       "host": "status.aarnet.edu.au",
       "provider": "status.aarnet.edu.au",
       "kind": "structured",
@@ -22068,6 +22082,20 @@
         },
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.seismicportal.eu",
+      "provider": "EMSC-CSEM SeismicPortal",
+      "kind": "structured",
+      "observed": true,
+      "license": "Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use",
+      "attribution": "Credit: EMSC-CSEM SeismicPortal, https://www.seismicportal.eu. Terms: https://www.seismicportal.eu/terms.html",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/seismology/emsc-geojson.mjs"
         }
       ]
     },
