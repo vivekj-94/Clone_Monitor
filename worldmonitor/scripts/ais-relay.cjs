@@ -96,7 +96,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
-const { createGoogleNewsTransport, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
+const { createGoogleNewsTransport, googleNewsArticleId, googleNewsSiteHosts, payloadWithResolvedLink, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -118,7 +118,12 @@ const {
   buildPassEditions,
   alertLatency,
   formatAlertLatency,
+  resolveClassifyApiBase,
+  fetchWarmPing,
 } = require('./lib/classify-digest-request.cjs');
+// Base for the cache warm-pings below: API_BASE_URL on self-host (compose points
+// it at the app container), production otherwise. Same resolver as Classify (#7437).
+const RELAY_API_BASE = resolveClassifyApiBase();
 const {
   DIGEST_WARM_ACTIVATION_KEY,
   DIGEST_WARM_HEARTBEAT_KEY,
@@ -138,10 +143,13 @@ const {
 } = require('./_yahoo-sector-valuations.cjs');
 const { countryNameToIso2 } = require('./shared/country-name-to-iso2.cjs');
 const {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
   classifySetNxResult,
+  normalizeNotificationSeverity,
   recordDedupOutcome,
   releaseFailOpenFallback,
+  notificationQueueingEnabled,
 } = require('./shared/notification-dedup.cjs');
 const {
   AVIATION_MIN_SERVED_COVERAGE,
@@ -234,7 +242,7 @@ const RSS_ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
 // Extra request headers for hosts whose edge refuses the default set. The
 // feed validator applies the same table (#12339).
-const { rssHostExtraHeaders } = require('./shared/rss-host-headers.cjs');
+const { RSS_BROWSER_UA, rssHostExtraHeaders } = require('./shared/rss-host-headers.cjs');
 const { COMPARE_AND_DELETE_SCRIPT } = requireShared('compare-and-delete-script.cjs');
 
 // Log effective heap limit at startup (verifies NODE_OPTIONS=--max-old-space-size is active)
@@ -563,6 +571,13 @@ if (UPSTASH_REDIS_REST_URL && !UPSTASH_REDIS_REST_URL.startsWith('https://') && 
 }
 if (UPSTASH_ENABLED) {
   console.log(`[Relay] Upstash Redis enabled (key: ${OREF_REDIS_KEY}${UPSTASH_REDIS_REST_URL.startsWith('http://') ? ', insecure-http opt-in' : ''})`);
+}
+// Opt-out for installs that run no notification-relay worker (such as the
+// self-hosted Docker Compose stack), so wm:events:queue does not grow
+// unboundedly or record undelivered alerts as sent (#12779).
+const RELAY_NOTIFICATIONS_ENABLED = notificationQueueingEnabled();
+if (!RELAY_NOTIFICATIONS_ENABLED) {
+  console.log('[Notify] Notification queueing disabled via RELAY_NOTIFICATIONS_ENABLED');
 }
 
 function upstashGet(key, onFailure, timeoutMs = 5000) {
@@ -910,11 +925,11 @@ function startBootSeedLoop(label, metaKey, intervalMs, seedFn, onInitialError, o
   });
 }
 
-function upstashDel(key) {
+function upstashKeyExists(key) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
-    const body = JSON.stringify(['DEL', key]);
+    const body = JSON.stringify(['GET', key]);
     const req = UPSTASH_HTTP_MODULE.request(url, {
       method: 'POST',
       headers: {
@@ -926,7 +941,7 @@ function upstashDel(key) {
       let data = '';
       resp.on('data', (chunk) => { data += chunk; });
       resp.on('end', () => {
-        try { resolve(JSON.parse(data)?.result === 1); } catch { resolve(false); }
+        try { resolve(JSON.parse(data)?.result != null); } catch { resolve(false); }
       });
       // Settles a response cut off mid-body; a no-op after end.
       resp.on('close', () => resolve(false));
@@ -957,6 +972,8 @@ function upstashEval(script, keys, args) {
       resp.on('end', () => {
         try { resolve(JSON.parse(data)?.result); } catch { resolve(null); }
       });
+      // Settles a response cut off mid-body; a no-op after end.
+      resp.on('close', () => resolve(null));
     });
     req.on('error', () => resolve(null));
     req.on('timeout', () => { req.destroy(); resolve(null); });
@@ -1120,38 +1137,9 @@ function marketMoveFields(assetClass, q) {
   };
 }
 
-// Dedup claims this process took, whose queue write failed and whose rollback
-// DEL failed too (key -> expiry ms). Redis still holds the claim although
-// nothing was queued; without this, every later copy reads it as a duplicate
-// and the alert is lost for the claim's whole TTL.
-const unreleasedDedupClaims = new Map();
-const MAX_UNRELEASED_DEDUP_CLAIMS = 1_000;
-
-function holdsUnreleasedDedupClaim(key) {
-  const expiresAt = unreleasedDedupClaims.get(key);
-  if (expiresAt == null) return false;
-  if (expiresAt > Date.now()) return true;
-  unreleasedDedupClaims.delete(key);
-  return false;
-}
-
-function rememberUnreleasedDedupClaim(key, ttlSeconds) {
-  if (unreleasedDedupClaims.size >= MAX_UNRELEASED_DEDUP_CLAIMS) {
-    const now = Date.now();
-    for (const [k, expiresAt] of unreleasedDedupClaims) if (expiresAt <= now) unreleasedDedupClaims.delete(k);
-    if (unreleasedDedupClaims.size >= MAX_UNRELEASED_DEDUP_CLAIMS) {
-      unreleasedDedupClaims.delete(unreleasedDedupClaims.keys().next().value);
-    }
-  }
-  unreleasedDedupClaims.set(key, Date.now() + ttlSeconds * 1000);
-}
-
 // Publishes in flight per dedup key (key -> settled promise of the last one).
-// Callers publish without awaiting, so two same-key publishes race: the second
-// sees the first's claim and stops, and if the first's queue write then fails
-// and rolls the claim back, neither is queued. A claim kept in
-// unreleasedDedupClaims races the other way: both calls take it again and both
-// queue. Run in order, each sees the outcome of the one before it.
+// Serializes same-key publishes so concurrent copies during a fail-open outage
+// or link resolution run in order and each sees the prior outcome.
 const dedupKeyPublishes = new Map();
 
 function inDedupKeyOrder(key, publish) {
@@ -1170,6 +1158,7 @@ async function settleNotificationPublishes() {
 }
 
 async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false, resolveLink }) {
+  if (!RELAY_NOTIFICATIONS_ENABLED) return false;
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1190,20 +1179,11 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       : notifySimpleHash(dedupMaterial);
     const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${dedupHash}`;
     return await inDedupKeyOrder(dedupKey, async () => {
-      let dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
-      // The existing claim is ours and was never queued: take it again.
-      if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
-      const dedupDecision = recordDedupOutcome(dedupResult, {
-        surface: 'ais-relay',
-        eventType,
-        severity,
-        fallbackKey: dedupKey,
-        fallbackTtlSeconds: dedupTtl,
-        emitTelemetry: recordNotificationDedupSetNxError,
-      });
       // Returns true once the event is queued or was already queued; callers
       // that keep their own edge state retry on false.
       const publishedAt = Date.now();
+      const normalizedSeverity = normalizeNotificationSeverity(severity);
+      const ttlSeconds = Math.max(1, Math.round(Number(dedupTtl) || 1800));
       const fanout = API_FANOUT_EVENT_TYPES.has(eventType);
       // Stable per-story / per-move id for API subscribers (occurrence-events.cjs).
       // The relay ignores it; it rides along in the queue message unchanged.
@@ -1216,9 +1196,49 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       const message = async () => JSON.stringify({
         eventType,
         payload: resolveLink ? await payloadWithResolvedLink(payload, resolveLink) : payload,
-        severity: dedupDecision.severity,
+        severity: normalizedSeverity,
         ...(variant ? { variant } : {}),
         publishedAt,
+      });
+
+      let dedupResult;
+      let msg = null;
+      let queuedByEval = false;
+      if (!UPSTASH_ENABLED) {
+        dedupResult = 'disabled';
+      } else if (resolveLink && googleNewsArticleId(payload?.link) && await upstashKeyExists(dedupKey)) {
+        // Read-only pre-check avoids hitting Google News on an already-claimed
+        // story without writing a claim before the atomic EVAL below.
+        dedupResult = 'duplicate';
+      } else {
+        msg = await message();
+        const claimAndPush = () => upstashEval(
+          CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
+          [dedupKey, 'wm:events:queue'],
+          [msg, ttlSeconds, claimToken],
+        );
+        const claimToken = crypto.randomUUID();
+        let evalResult = await claimAndPush();
+        // No answer does not mean it did not run. The fail-open push below would
+        // queue a second copy, so ask again: the token makes the retry safe.
+        if (evalResult !== 'OK' && evalResult !== 'DUP') evalResult = await claimAndPush();
+        if (evalResult === 'OK') {
+          dedupResult = 'new';
+          queuedByEval = true;
+        } else if (evalResult === 'DUP') {
+          dedupResult = 'duplicate';
+        } else {
+          dedupResult = 'error';
+        }
+      }
+
+      const dedupDecision = recordDedupOutcome(dedupResult, {
+        surface: 'ais-relay',
+        eventType,
+        severity: normalizedSeverity,
+        fallbackKey: dedupKey,
+        fallbackTtlSeconds: ttlSeconds,
+        emitTelemetry: recordNotificationDedupSetNxError,
       });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
@@ -1231,37 +1251,25 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
         if (storyKey && fanout && !onlyIfUnclaimed) {
           const titleKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
           const titleClaim = await upstashSetNx(titleKey, '1', 1800);
-          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, await message());
+          if (titleClaim !== 'duplicate' && titleClaim !== 'disabled') teeApiFanout(eventType, msg ?? await message());
         }
         return true;
       }
-      const msg = await message();
-      const ok = await upstashLpush('wm:events:queue', msg);
+
+      const ok = queuedByEval || await upstashLpush('wm:events:queue', msg);
       if (ok) {
-        unreleasedDedupClaims.delete(dedupKey);
         if (fanout) teeApiFanout(eventType, msg);
         console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
         // Only here is the event new in the queue: a dedup hit above also
-        // returns true, and a failed LPUSH returns false below.
+        // returns true, and a failed push returns false below.
         if (onQueued) {
           try { onQueued(Date.now()); } catch (e) { console.warn('[Notify] onQueued error:', e?.message || e); }
         }
         return true;
-      } else {
-        // Rollback the dedup key so the next poll cycle can retry — avoids silent
-        // suppression for the full dedupTtl when a transient LPUSH fails.
-        console.warn(`[Notify] LPUSH failed for ${eventType} — rolling back dedup key`);
-        // Awaited so a publish queued behind this one (inDedupKeyOrder)
-        // claims after the rollback, not before it.
-        const released = await upstashDel(dedupKey).catch(() => false);
-        // false also covers an absent key, which costs at most one re-claim.
-        if (released) unreleasedDedupClaims.delete(dedupKey);
-        else rememberUnreleasedDedupClaim(dedupKey, dedupTtl);
-        // During a SET NX outage the claim is an in-process reservation; drop
-        // it too, or it suppresses the story for the rest of its TTL.
-        if (dedupDecision.action === 'fail_open') releaseFailOpenFallback(dedupKey);
-        return false;
       }
+      console.warn(`[Notify] LPUSH failed for ${eventType}`);
+      if (dedupDecision.action === 'fail_open') releaseFailOpenFallback(dedupKey);
+      return false;
     });
   } catch (e) {
     console.warn(`[Notify] publishNotificationEvent error (${eventType}):`, e?.message || e);
@@ -6629,25 +6637,27 @@ async function seedClassify() {
       return;
     }
 
-    try {
-      await publishSaudiCivilDefenseAlerts(telegramState.items, {
-        now: Date.now,
-        readCache: upstashGet,
-        writeCache: upstashSet,
-        classify: (posts) => classifyFetchLlm(posts, MAX_POST_CHARS),
-        publish: (event) => publishNotificationEvent({
-          ...event,
-          payload: {
-            ...event.payload,
-            importanceScore: relayComputeImportanceScore(
-              event.severity, event.payload.source, 1, event.payload.publishedAt,
-              { title: event.payload.title, classSource: 'llm', entityCorroborationCount: 0 },
-            ),
-          },
-        }),
-      });
-    } catch (e) {
-      console.warn('[Classify] Saudi Civil Defense alerts failed:', e?.message || e);
+    if (RELAY_NOTIFICATIONS_ENABLED) {
+      try {
+        await publishSaudiCivilDefenseAlerts(telegramState.items, {
+          now: Date.now,
+          readCache: upstashGet,
+          writeCache: upstashSet,
+          classify: (posts) => classifyFetchLlm(posts, MAX_POST_CHARS),
+          publish: (event) => publishNotificationEvent({
+            ...event,
+            payload: {
+              ...event.payload,
+              importanceScore: relayComputeImportanceScore(
+                event.severity, event.payload.source, 1, event.payload.publishedAt,
+                { title: event.payload.title, classSource: 'llm', entityCorroborationCount: 0 },
+              ),
+            },
+          }),
+        });
+      } catch (e) {
+        console.warn('[Classify] Saudi Civil Defense alerts failed:', e?.message || e);
+      }
     }
 
     let totalClassified = 0;
@@ -7180,16 +7190,17 @@ function startMiddleEastStrikesV2Loop() {
 // so service statuses are always cached (TTL is 30 min).
 // ─────────────────────────────────────────────────────────────
 const SERVICE_STATUSES_SEED_INTERVAL_MS = 15 * 60 * 1000; // 15 min (TTL/2)
-const SERVICE_STATUSES_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/list-service-statuses';
+const SERVICE_STATUSES_RPC_URL = `${RELAY_API_BASE}/api/infrastructure/v1/list-service-statuses`;
 
 async function seedServiceStatuses() {
   try {
-    const resp = await fetch(SERVICE_STATUSES_RPC_URL, {
+    const resp = await fetchWarmPing('ServiceStatuses', () => fetch(SERVICE_STATUSES_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[ServiceStatuses] Seed ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -8134,7 +8145,7 @@ async function runAirTrafficDetector(t) {
         console.log(`[AirTraffic] ${market.code} ${event.kind === 'collapse' ? 'collapse entered' : 'collapse ended'} ratio=${event.ratio.toFixed(2)} onset=${onset}Z`);
         // The market's state moves only once its event is queued, so a failed
         // publish is retried on the next bin, which still meets the condition.
-        if (!(await publishNotificationEvent(airTrafficDetector.buildCollapseNotification(event)))) continue;
+        if (RELAY_NOTIFICATIONS_ENABLED && !(await publishNotificationEvent(airTrafficDetector.buildCollapseNotification(event)))) continue;
       }
       next[market.code] = s;
     }
@@ -8268,9 +8279,12 @@ function startTheaterPostureSeedLoop() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Warm-ping shared auth — relay → api.worldmonitor.app
+// Warm-ping shared auth — relay → RELAY_API_BASE
 //
-// All warm-pings call api.worldmonitor.app/api/* edge functions. These are
+// Every warm-ping sets redirect: 'manual'. fetch resends custom headers across
+// origins, so following a redirect could hand the relay key to another host.
+//
+// All warm-pings call ${RELAY_API_BASE}/api/* edge functions. These are
 // non-premium but NOT anonymous: in normal traffic they require a browser
 // session token or an API key. Origin-trust used to satisfy them, but the
 // gateway dropped all Origin/Referer trust in the #3541 hardening — Origin
@@ -8318,7 +8332,7 @@ function warmPingHeaders(extra = {}) {
 // keeps CDN caching from hiding the handler from the warm-ping loop.
 // ─────────────────────────────────────────────────────────────
 const CII_WARM_PING_INTERVAL_MS = 8 * 60 * 1000; // 8 min (live cache TTL is 10 min)
-const CII_RPC_URL = 'https://api.worldmonitor.app/api/intelligence/v1/get-risk-scores';
+const CII_RPC_URL = `${RELAY_API_BASE}/api/intelligence/v1/get-risk-scores`;
 
 function ciiWarmPingUrl() {
   return `${CII_RPC_URL}?_wm_warm_ping=${Date.now()}`;
@@ -8326,10 +8340,11 @@ function ciiWarmPingUrl() {
 
 async function seedCiiWarmPing() {
   try {
-    const resp = await fetch(ciiWarmPingUrl(), {
+    const resp = await fetchWarmPing('CII', () => fetch(ciiWarmPingUrl(), {
       headers: warmPingHeaders(),
+      redirect: 'manual',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[CII] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -8358,16 +8373,17 @@ function startCiiWarmPingLoop() {
 // seconds after the interval starts, so a 5-minute tick could land just before
 // expiry and re-read the cached reading on every other tick.
 const CHOKEPOINT_WARM_PING_INTERVAL_MS = 6 * 60 * 1000;
-const CHOKEPOINT_RPC_URL = 'https://api.worldmonitor.app/api/supply-chain/v1/get-chokepoint-status';
+const CHOKEPOINT_RPC_URL = `${RELAY_API_BASE}/api/supply-chain/v1/get-chokepoint-status`;
 
 async function seedChokepointWarmPing() {
   try {
-    const resp = await fetch(CHOKEPOINT_RPC_URL, {
+    const resp = await fetchWarmPing('Chokepoints', () => fetch(CHOKEPOINT_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[Chokepoints] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -8384,15 +8400,17 @@ async function seedChokepointWarmPing() {
     // no direct write needed here.
     // The status key has a 5-min TTL, shorter than the tick, so the alert
     // check reads the response, not Redis.
-    const alerts = await publishChokepointDisruptionAlerts(data, {
-      now: Date.now,
-      readState: upstashGet,
-      writeState: upstashSet,
-      publish: publishNotificationEvent,
-      log: (message) => console.warn(message),
-    });
-    if (alerts === null) console.warn('[Chokepoints] Disruption alert state unreadable; skipped this tick');
-    else if (alerts.published || alerts.failed || !alerts.stateWritten) console.log(`[Chokepoints] Disruption alerts: published=${alerts.published} failed=${alerts.failed}${alerts.stateWritten ? '' : ' stateWritten=false'}`);
+    if (RELAY_NOTIFICATIONS_ENABLED) {
+      const alerts = await publishChokepointDisruptionAlerts(data, {
+        now: Date.now,
+        readState: upstashGet,
+        writeState: upstashSet,
+        publish: publishNotificationEvent,
+        log: (message) => console.warn(message),
+      });
+      if (alerts === null) console.warn('[Chokepoints] Disruption alert state unreadable; skipped this tick');
+      else if (alerts.published || alerts.failed || !alerts.stateWritten) console.log(`[Chokepoints] Disruption alerts: published=${alerts.published} failed=${alerts.failed}${alerts.stateWritten ? '' : ' stateWritten=false'}`);
+    }
   } catch (e) {
     console.warn('[Chokepoints] Warm-ping error:', e?.message || e);
   }
@@ -8409,17 +8427,18 @@ function startChokepointWarmPingLoop() {
 // seed-meta on every live fetch; we just need to call it regularly.
 // ─────────────────────────────────────────────────────────────
 const CABLE_HEALTH_WARM_PING_INTERVAL_MS = 30 * 60 * 1000; // 30 min
-const CABLE_HEALTH_RPC_URL = 'https://api.worldmonitor.app/api/infrastructure/v1/get-cable-health';
+const CABLE_HEALTH_RPC_URL = `${RELAY_API_BASE}/api/infrastructure/v1/get-cable-health`;
 
 async function seedCableHealthWarmPing() {
   try {
     const startedAt = Date.now();
-    const resp = await fetch(CABLE_HEALTH_RPC_URL, {
+    const resp = await fetchWarmPing('CableHealth', () => fetch(CABLE_HEALTH_RPC_URL, {
       method: 'POST',
       headers: warmPingHeaders({ 'Content-Type': 'application/json' }),
+      redirect: 'manual',
       body: '{}',
       signal: AbortSignal.timeout(60_000),
-    });
+    }));
     if (!resp.ok) {
       console.warn(`[CableHealth] Warm-ping failed: HTTP ${resp.status}${RELAY_API_KEY ? '' : ' (WORLDMONITOR_RELAY_KEY not set — 401 expected; set it on the relay AND the Vercel api project)'}`);
       return;
@@ -15178,7 +15197,7 @@ async function handleRelayRequest(req, res) {
         const request = protocol.get(url, {
           headers: {
             'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent': RSS_BROWSER_UA,
             'Accept-Language': 'en-US,en;q=0.9',
             // Smartraveller's Akamai edge never answers a request without
             // Accept-Encoding (the relay logged `read ETIMEDOUT` on every miss).
