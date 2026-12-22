@@ -12,7 +12,7 @@ The inventory is **generated, not hand-written**: `scripts/source-attribution.mj
 ## Observed Source Inventory
 
 {/* BEGIN GENERATED SOURCE ATTRIBUTION */}
-This generated inventory covers **1434 active source hosts** representing **1397 active providers** (**428 structured/API**, **990 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
+This generated inventory covers **1438 active source hosts** representing **1400 active providers** (**433 structured/API**, **989 feed**, and **30 operational-status** hosts). It is derived from source declarations in `scripts/`, `server/`, `api/`, and `src/`. Each row shows the configured provider identity and where the source is referenced. Syndication transports such as FeedBurner and Google News remain listed as hosts and are not counted as publishers.
 
 | Provider | Observed surface |
 | --- | --- |
@@ -322,6 +322,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | dhauru.com (dhauru.com) | feed — scripts/shared/news-catalog.json |
 | dhs.gov (dhs.gov) | feed — scripts/shared/news-catalog.json |
 | diariodecuba.com (diariodecuba.com) | feed — scripts/shared/news-catalog.json |
+| diena.lv (diena.lv) | feed — scripts/shared/news-catalog.json |
 | diggers.news (diggers.news) | feed — scripts/shared/news-catalog.json |
 | digital-strategy.ec.europa.eu (digital-strategy.ec.europa.eu) | feed — scripts/shared/news-catalog.json |
 | discord.com (discord.com) | structured — api/channel-oauth-bind.ts, api/discord/oauth/callback.ts, api/discord/oauth/start.ts |
@@ -347,6 +348,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | earthquake.usgs.gov (earthquake.usgs.gov) | structured — api/mcp/skill-extension/generated.ts, scripts/lib/zero-day-sensor-discovery.mjs, scripts/seed-earthquakes.mjs |
 | Earthquakes Canada (NRCan) (www.earthquakescanada.nrcan.gc.ca) | structured — scripts/seismology/nrcan-atom.mjs |
 | ec.europa.eu (ec.europa.eu) | structured — scripts/_eurostat-utils.mjs, scripts/seed-economic-calendar.mjs, scripts/seed-eurostat-country-data.mjs, scripts/seed-resilience-static.mjs, +1 more |
+| eCFR (US National Archives) (www.ecfr.gov) | structured — scripts/_us-restricted-sanctions.mjs |
 | ecfr.eu (ecfr.eu) | feed — scripts/shared/news-catalog.json |
 | economist.com.na (economist.com.na) | feed — scripts/shared/news-catalog.json |
 | economynext.com (economynext.com) | feed — scripts/shared/news-catalog.json |
@@ -420,8 +422,9 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | fc.yahoo.com (fc.yahoo.com) | structured — scripts/_yahoo-sector-valuations.cjs |
 | fccc.gov.fj (fccc.gov.fj) | structured — scripts/shared/regional-energy-feeds.json |
 | fdw.fews.net (fdw.fews.net) | structured — scripts/lib/food-prices-adapters/fews.mjs |
+| Federal Register (US National Archives) (www.federalregister.gov) | structured — scripts/_us-restricted-sanctions.mjs |
 | feed.infoq.com (feed.infoq.com) | feed — scripts/shared/news-catalog.json |
-| feed.koreatimes.co.kr (feed.koreatimes.co.kr) | feed — scripts/shared/news-catalog.json |
+| feed.koreatimes.co.kr (feed.koreatimes.co.kr) | Excluded / candidate — No current fetch observed |
 | feeds.abcnews.com (feeds.abcnews.com) | feed — scripts/shared/news-catalog.json |
 | feeds.arstechnica.com (feeds.arstechnica.com) | feed — scripts/shared/news-catalog.json |
 | feeds.content.dowjones.io (feeds.content.dowjones.io) | feed — scripts/shared/news-catalog.json |
@@ -430,7 +433,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | feeds.folha.uol.com.br (feeds.folha.uol.com.br) | feed — scripts/shared/news-catalog.json |
 | feeds.megaphone.fm (feeds.megaphone.fm) | feed — scripts/shared/news-catalog.json |
 | feeds.nbcnews.com (feeds.nbcnews.com) | feed — scripts/shared/news-catalog.json |
-| feeds.news24.com (feeds.news24.com) | feed — scripts/shared/news-catalog.json |
+| feeds.news24.com (feeds.news24.com) | Excluded / candidate — No current fetch observed |
 | feeds.nos.nl (feeds.nos.nl) | feed — scripts/shared/news-catalog.json |
 | feeds.npr.org (feeds.npr.org) | feed — scripts/shared/news-catalog.json |
 | feeds.simplecast.com (feeds.simplecast.com) | feed — scripts/shared/news-catalog.json |
@@ -474,7 +477,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | ghoapi.azureedge.net (ghoapi.azureedge.net) | structured — scripts/seed-resilience-static.mjs |
 | giornalesm.com (giornalesm.com) | feed — scripts/shared/news-catalog.json |
 | github.blog (github.blog) | Excluded / candidate — No current fetch observed |
-| github.com (github.com) | structured — api/download.js, api/health.js, scripts/_us-restricted-sanctions.mjs, scripts/build-accuracy-page.mjs, +10 more |
+| github.com (github.com) | structured — api/download.js, api/health.js, scripts/build-accuracy-page.mjs, scripts/build-crawlable-corpus.mjs, +9 more |
 | Global Affairs Canada (SEMA consolidated sanctions) (www.international.gc.ca) | structured — scripts/_sema-sanctions.mjs |
 | Global Energy Monitor (globalenergymonitor.org) | structured — scripts/import-gem-pipelines.mjs, src/components/PipelineStatusPanel.ts, src/components/StorageFacilityMapPanel.ts |
 | globalinitiative.net (globalinitiative.net) | feed — scripts/shared/news-catalog.json |
@@ -485,6 +488,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | goldsilverworlds.com (goldsilverworlds.com) | feed — scripts/shared/news-catalog.json |
 | goobjoog.com (goobjoog.com) | feed — scripts/shared/news-catalog.json |
 | Google account sign-in (accounts.google.com) | structured — src/components/LiveNewsPanel.ts |
+| GovInfo (US Government Publishing Office) (www.govinfo.gov) | structured — scripts/_us-restricted-sanctions.mjs |
 | gpsjam.org (gpsjam.org) | structured — scripts/fetch-gpsjam.mjs |
 | gr.euronews.com (gr.euronews.com) | feed — scripts/shared/news-catalog.json |
 | grapevine.is (grapevine.is) | feed — scripts/shared/news-catalog.json |
@@ -537,7 +541,8 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | index.hu (index.hu) | feed — scripts/shared/news-catalog.json |
 | India Meteorological Department (api.imd.gov.in) | structured — scripts/lib/imd-cyclone-marine.mjs |
 | India Meteorological Department (mausam.imd.gov.in) | structured — scripts/lib/imd-cyclone-marine.mjs, src/app/data-loader.ts |
-| India Meteorological Department (rsmcnewdelhi.imd.gov.in) | structured — scripts/lib/imd-cyclone-marine.mjs |
+| India Meteorological Department (rsmcnewdelhi.imd.gov.in) | structured — scripts/lib/imd-alternate-sources.mjs, scripts/lib/imd-cyclone-marine.mjs |
+| India Meteorological Department (tgftp.nws.noaa.gov) | structured — scripts/lib/imd-cyclone-marine.mjs |
 | indianexpress.com (indianexpress.com) | feed — scripts/shared/news-catalog.json |
 | indiatodaylive.akamaized.net (indiatodaylive.akamaized.net) | feed — src/config/live-video-sources.ts |
 | information.tv5monde.com (information.tv5monde.com) | feed — scripts/shared/news-catalog.json |
@@ -569,7 +574,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | Jakarta Post (www.thejakartapost.com) | feed — scripts/shared/news-catalog.json |
 | jam-news.net (jam-news.net) | feed — scripts/shared/news-catalog.json |
 | jamaica-gleaner.com (jamaica-gleaner.com) | feed — scripts/shared/news-catalog.json |
-| jamestown.org (jamestown.org) | feed — scripts/shared/news-catalog.json |
+| jamestown.org (jamestown.org) | Excluded / candidate — No current fetch observed |
 | janes.com (janes.com) | feed — scripts/shared/news-catalog.json |
 | Japan Times (www.japantimes.co.jp) | feed — scripts/shared/news-catalog.json |
 | japantoday.com (japantoday.com) | feed — scripts/shared/news-catalog.json |
@@ -598,6 +603,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | kloop.kg (kloop.kg) | feed — scripts/shared/news-catalog.json |
 | koha.net (koha.net) | feed — scripts/shared/news-catalog.json |
 | kompas.com (kompas.com) | feed — scripts/shared/news-catalog.json |
+| koreatimes.co.kr (koreatimes.co.kr) | feed — scripts/shared/news-catalog.json |
 | kosovotwopointzero.com (kosovotwopointzero.com) | feed — scripts/shared/news-catalog.json |
 | kr-asia.com (kr-asia.com) | feed — scripts/shared/news-catalog.json |
 | krebsonsecurity.com (krebsonsecurity.com) | feed — scripts/shared/news-catalog.json |
@@ -1136,7 +1142,9 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | United Nations Population Division (population.un.org) | structured — scripts/_demographics-capability-source.mjs |
 | unstats.un.org (unstats.un.org) | structured — scripts/build-un-m49-regions.mjs |
 | urlhaus-api.abuse.ch (urlhaus-api.abuse.ch) | structured — scripts/ais-relay.cjs, scripts/seed-cyber-threats.mjs |
-| US Restricted Parties feed (Tensorust LLC) (release-assets.githubusercontent.com) | structured — scripts/_us-restricted-sanctions.mjs |
+| US Department of Homeland Security (www.dhs.gov) | structured — scripts/_us-restricted-sanctions.mjs |
+| US Federal Communications Commission (www.fcc.gov) | structured — scripts/_us-restricted-sanctions.mjs |
+| US Restricted Parties feed (Tensorust LLC) (release-assets.githubusercontent.com) | Excluded / candidate — No current fetch observed |
 | us-east-1.aws.edge.axiom.co (us-east-1.aws.edge.axiom.co) | structured — scripts/deploy-error-canary.mjs, scripts/llm-error-monitor.mjs, scripts/triage-agent-feedback.mjs |
 | USDA FAS PSD (api.fas.usda.gov) | structured — scripts/seed-food-stocks.mjs |
 | USDA FAS PSD (apps.fas.usda.gov) | Excluded / candidate — No current fetch observed |
@@ -1184,7 +1192,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | World Monitor hosted API (api.worldmonitor.app) | feed+structured — api/a2a.ts, api/internal/mcp-grant-mint.ts, api/mcp/downstream.ts, api/mcp/skill-extension/generated.ts, +20 more |
 | World Monitor proxy (proxy.worldmonitor.app) | structured — api/widget-agent.ts, scripts/seed-security-advisories.mjs, src/utils/proxy.ts |
 | World Monitor web app (worldmonitor.app) | structured — api/_agent-metadata.ts, api/a2a.ts, api/ask.ts, api/internal/_mcp-oauth-nonce.ts, +55 more |
-| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +74 more |
+| World Monitor web app (www.worldmonitor.app) | structured — api/_cors.js, api/a2a.ts, api/ask.ts, api/customer-portal.ts, +73 more |
 | WorldMonitor test origin (worldmonitor.invalid) | structured — api/_md-url-twin.ts, src/shared/public-rpc-cache.ts, src/utils/dom-utils.ts |
 | worldmonitor.mintlify.dev (worldmonitor.mintlify.dev) | structured — api/docs-mcp.ts, src/config/docs-locale-seo.ts |
 | ws.cso.ie (ws.cso.ie) | structured — scripts/lib/food-prices-adapters/cso.mjs |
@@ -1292,7 +1300,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | www.diariandorra.ad (www.diariandorra.ad) | feed — scripts/shared/news-catalog.json |
 | www.diariocolatino.com (www.diariocolatino.com) | feed — scripts/shared/news-catalog.json |
 | www.diariolibre.com (www.diariolibre.com) | feed — scripts/shared/news-catalog.json |
-| www.diena.lv (www.diena.lv) | feed — scripts/shared/news-catalog.json |
+| www.diena.lv (www.diena.lv) | Excluded / candidate — No current fetch observed |
 | www.diepresse.com (www.diepresse.com) | feed — scripts/shared/news-catalog.json |
 | www.digi24.ro (www.digi24.ro) | feed — scripts/shared/news-catalog.json |
 | www.divergentes.com (www.divergentes.com) | feed — scripts/shared/news-catalog.json |
@@ -1464,6 +1472,7 @@ This generated inventory covers **1434 active source hosts** representing **1397
 | www.nbcsvg.com (www.nbcsvg.com) | feed — scripts/shared/news-catalog.json |
 | www.ncei.noaa.gov (www.ncei.noaa.gov) | structured — scripts/seed-climate-ocean-ice.mjs |
 | www.netlifystatus.com (www.netlifystatus.com) | operational-status — server/worldmonitor/infrastructure/v1/list-service-statuses.ts |
+| www.news24.com (www.news24.com) | feed — scripts/shared/news-catalog.json |
 | www.newscientist.com (www.newscientist.com) | Excluded / candidate — No current fetch observed |
 | www.newyorkfed.org (www.newyorkfed.org) | structured — scripts/ais-relay.cjs |
 | www.nexojornal.com.br (www.nexojornal.com.br) | feed — scripts/shared/news-catalog.json |
