@@ -1997,32 +1997,32 @@ http.route({
   }),
 });
 
-// Service-to-service: the notification relay fetches ALL enabled rules (it
-// fans out alerts + drains quiet-hours batches). Wraps the INTERNAL
-// `alertRules.getByEnabled` (GHSA-r649-4cqj-w93h) behind the shared secret so
-// the cross-tenant scan is never reachable anonymously. `?enabled=false`
-// selects the disabled set; defaults to enabled=true (all the relay ever asks).
 http.route({
   path: "/relay/ai-routing-policy",
   method: "POST",
   handler: httpAction(relayAiRoutingPolicyHttpHandler),
 });
 
+// Keep cross-tenant reads behind delivery authorization (GHSA-r649-4cqj-w93h).
+// Only the scheduled drain opts into the narrower set. enabled=false still
+// selects the disabled set.
 http.route({
   path: "/relay/enabled-rules",
   method: "GET",
   handler: httpAction(async (ctx, request) => {
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
-    const enabled = new URL(request.url).searchParams.get("enabled") !== "false";
+    const params = new URL(request.url).searchParams;
+    const enabled = params.get("enabled") !== "false";
+    // Keep both scans concurrent within the relay's ten-second deadline.
     const [rules, beatRows] = await Promise.all([
-      collectPages((cursor) =>
-        ctx.runQuery((internal as any).alertRules.getByEnabled, { enabled, cursor })),
-      collectPages((cursor) =>
-        ctx.runQuery((internal as any).followedBeats.listAllFollowedBeats, { cursor })),
+      enabled && params.get("mode") === "batch_on_wake"
+        ? collectPages((cursor) => ctx.runQuery(internal.alertRules.getBatchOnWakeRules, { cursor }))
+        : collectPages((cursor) => ctx.runQuery(internal.alertRules.getByEnabled, { enabled, cursor })),
+      collectPages((cursor) => ctx.runQuery(internal.followedBeats.listAllFollowedBeats, { cursor })),
     ]);
     const beatsByUser = new Map<string, string[]>();
-    for (const row of beatRows as Array<{ userId: string; beats: string[] }>) {
+    for (const row of beatRows) {
       if (!row.userId || !Array.isArray(row.beats) || row.beats.length === 0) continue;
       const existing = beatsByUser.get(row.userId);
       if (existing) {
@@ -2033,7 +2033,7 @@ http.route({
         beatsByUser.set(row.userId, [...row.beats]);
       }
     }
-    const enriched = (rules as Array<Record<string, unknown>>).map((rule) => {
+    const enriched = rules.map((rule) => {
       const uid = typeof rule.userId === "string" ? rule.userId : "";
       const userBeats = uid ? beatsByUser.get(uid) : undefined;
       return userBeats && userBeats.length > 0
@@ -2189,37 +2189,11 @@ http.route({
         headers: { "Content-Type": "application/json" },
       });
     }
-    const [ent, trial] = await Promise.all([
-      ctx.runQuery(
-        internal.entitlements.getEntitlementsByUserId,
-        { userId: body.userId },
-      ),
-      ctx.runQuery(
-        internal.digestTrials.getDigestTrialByUserId,
-        { userId: body.userId },
-      ),
-    ]);
-    const tier = ent?.features?.tier ?? 0;
-    const webhookSubscriptionsMax =
-      ent?.features?.planLimits?.webhookSubscriptionsMax ?? 0;
-    const webhookDeliveriesPerDay =
-      ent?.features?.planLimits?.webhookDeliveriesPerDay !== undefined
-        ? ent.features.planLimits.webhookDeliveriesPerDay
-        : 0;
-    return new Response(
-      JSON.stringify({
-        tier,
-        planKey: ent?.planKey ?? "free",
-        webhookSubscriptionsMax,
-        webhookDeliveriesPerDay,
-        digestTrialStartedAt: trial?.startedAt ?? null,
-        digestTrialEndsAt: trial?.endsAt ?? null,
-      }),
-      {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      },
+    const entitlement = await ctx.runQuery(
+      internal.entitlements.getDeliveryEntitlement,
+      { userId: body.userId },
     );
+    return Response.json(entitlement);
   }),
 });
 

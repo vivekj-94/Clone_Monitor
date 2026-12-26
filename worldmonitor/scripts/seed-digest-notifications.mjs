@@ -113,6 +113,7 @@ import {
   countPublisherFamilies,
 } from '../shared/publisher-families.js';
 import {
+  createStoryDescriptionMemo,
   enrichBriefEnvelopeWithLLM,
   generateDigestProse,
   generateDigestProsePublic,
@@ -123,6 +124,7 @@ import {
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
 import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
+  isSynthesisStale,
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
 } from './lib/brief-synthesis-reuse.mjs';
@@ -138,7 +140,8 @@ import { writeReplayLog } from './lib/brief-dedup-replay-log.mjs';
 import { readStoryTracksChunked } from './lib/story-track-batch-reader.mjs';
 import {
   aggregateResults as aggregateDeliveredResults,
-  writeDeliveredEntry,
+  buildDeliveredCommand,
+  writeDeliveredCommands,
 } from './lib/digest-delivered-log.mjs';
 import { readCooldownConfig } from './lib/digest-cooldown-config.mjs';
 import { evaluateCooldown } from './lib/digest-cooldown-decision.mjs';
@@ -457,30 +460,27 @@ const briefLlmDeps = {
 
 // ── Redis helpers ──────────────────────────────────────────────────────────────
 
-/**
- * #4917: read the user's most recent stored brief envelope via the
- * latest-pointer, plus the time its prose was synthesized (carried on the
- * pointer; absent on pointers written before #9758). Returns null on any
- * miss/parse failure — callers treat null as "no prior envelope" and pay a
- * fresh synthesis.
- *
- * @returns {Promise<{ envelope: object; synthesizedAt: number|undefined } | null>}
- */
-async function fetchLatestBriefEnvelope(userId) {
+async function fetchNonDueSynthesisReuse(userId, { nowMs, maxAgeMs, currentStories }) {
+  const miss = { reuse: false, reason: 'no_prior_envelope' };
+  let envelope;
+  let priorSynthesizedAt;
   try {
     const rawPtr = await upstashRest('GET', `brief:latest:${userId}`);
-    if (typeof rawPtr !== 'string' || rawPtr.length === 0) return null;
+    if (typeof rawPtr !== 'string' || rawPtr.length === 0) return miss;
     const ptr = JSON.parse(rawPtr);
-    if (!ptr || typeof ptr.issueSlot !== 'string' || ptr.issueSlot.length === 0) return null;
+    if (!ptr || typeof ptr.issueSlot !== 'string' || ptr.issueSlot.length === 0) return miss;
+    // A stale pointer rules out reuse. Legacy pointers still need the envelope's issuedAt.
+    priorSynthesizedAt = ptr.synthesizedAt;
+    if (Number.isFinite(priorSynthesizedAt) && isSynthesisStale(nowMs - priorSynthesizedAt, maxAgeMs)) {
+      return { reuse: false, reason: 'stale' };
+    }
     const rawEnv = await upstashRest('GET', `brief:${userId}:${ptr.issueSlot}`);
-    if (typeof rawEnv !== 'string' || rawEnv.length === 0) return null;
-    return {
-      envelope: JSON.parse(rawEnv),
-      synthesizedAt: Number.isFinite(ptr.synthesizedAt) ? ptr.synthesizedAt : undefined,
-    };
+    if (typeof rawEnv !== 'string' || rawEnv.length === 0) return miss;
+    envelope = JSON.parse(rawEnv);
   } catch {
-    return null;
+    return miss;
   }
+  return resolveNonDueSynthesisReuse(envelope, { nowMs, maxAgeMs, currentStories, priorSynthesizedAt });
 }
 
 async function upstashRest(...args) {
@@ -1858,10 +1858,10 @@ function prefetchLastSentAndAccess(groupedRules) {
  *
  * @param {unknown[]} rules
  * @param {number} nowMs
- * @param {{ deadlineMs?: number }} [opts] stop starting new users at this wall-clock time
+ * @param {{ deadlineMs?: number; digestFor?: ReturnType<typeof createDigestMemo>; describeStory?: ReturnType<typeof createStoryDescriptionMemo> }} [opts]
  * @returns {Promise<{ briefByUser: Map<string, object>; composeSuccess: number; composeFailed: number }>}
  */
-async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor } = {}) {
+async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor, describeStory } = {}) {
   const briefByUser = new Map();
   // Missing secret without explicit operator-disable = misconfigured
   // rollout. Count it as a compose failure so the end-of-run exit
@@ -1949,7 +1949,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
       continue;
     }
     try {
-      const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs);
+      const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory);
       if (hit) {
         briefByUser.set(userId, hit);
         composeSuccess++;
@@ -1990,8 +1990,9 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
  * @param {{ clusters: number; multiSource: number }} insightsNumbers
  * @param {(rule: object) => Promise<unknown[]>} digestFor
  * @param {number} nowMs
+ * @param {(story: object) => Promise<string|null>} [describeStory]
  */
-async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs) {
+async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory) {
   // Two-pass walk extracted to a pure helper so it can be unit-tested
   // (A6.l + A6.m). When no candidate has a non-empty pool — OR when
   // every non-empty candidate has its stories filtered out by the
@@ -2094,12 +2095,10 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     // (`winner.due` is preferred by pickWinningCandidateWithPool, so a
     // due candidate with stories is always the winner).
     if (!winner.due && NONDUE_SYNTHESIS_REUSE_MS > 0) {
-      const prior = await fetchLatestBriefEnvelope(userId);
-      const decision = resolveNonDueSynthesisReuse(prior?.envelope ?? null, {
+      const decision = await fetchNonDueSynthesisReuse(userId, {
         nowMs,
         maxAgeMs: NONDUE_SYNTHESIS_REUSE_MS,
         currentStories: synthesisStories,
-        priorSynthesizedAt: prior?.synthesizedAt,
       });
       if (decision.reuse) {
         synthesis = decision.synthesis;
@@ -2324,9 +2323,9 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     }
   }
 
-  // Per-story whyMatters enrichment. The canonical synthesis is
+  // Per-story whyMatters and description enrichment. The canonical synthesis is
   // already spliced into the envelope above; `skipDigestProse: true`
-  // makes this pass fill ONLY per-story rationales and leave
+  // makes this pass fill ONLY per-story fields and leave
   // `envelope.data.digest` untouched. Without the flag,
   // enrichBriefEnvelopeWithLLM re-synthesises the digest prose here
   // (a second, ctx-free generateDigestProse call) and overwrites the
@@ -2337,7 +2336,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   let finalEnvelope = envelope;
   if (BRIEF_LLM_ENABLED) {
     try {
-      const enriched = await enrichBriefEnvelopeWithLLM(envelope, winner.rule, briefLlmDeps, { skipDigestProse: true });
+      const enriched = await enrichBriefEnvelopeWithLLM(envelope, winner.rule, briefLlmDeps, { skipDigestProse: true, describeStory });
       // Defence in depth: re-validate the enriched envelope against
       // the renderer's strict contract before we SETEX it. If
       // enrichment produced a structurally broken shape (bad cache
@@ -2689,14 +2688,13 @@ async function main() {
   // enter the send loop below (it iterates `rules`), so nothing is delivered;
   // they are composed after deliveries (see the default-brief pass below).
   const briefOnlyRules = buildBriefOnlyRules(briefOnlyUserIds, rules);
-  const runDigestMemo = typeof createDigestMemo === 'function'
-    ? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS })
-    : null;
-  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(
-    rules,
-    nowMs,
-    runDigestMemo ? { digestFor: runDigestMemo } : undefined,
-  );
+  // Both compose passes share story descriptions, never recipient prose.
+  const composeOptions = typeof createDigestMemo === 'function' ? {
+    digestFor: createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS }),
+    describeStory: createStoryDescriptionMemo(briefLlmDeps),
+  } : {};
+  const runDigestMemo = composeOptions.digestFor;
+  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(rules, nowMs, composeOptions);
 
   // Sprint 1 / U2 — option (a) canonical-send mapping. Build a per-user
   // rule index ONCE so each iteration of the send loop can resolve the
@@ -3208,31 +3206,10 @@ async function main() {
           }
           if (ok) {
             anyDelivered = true;
-            // Sprint 1 / U4 — record one delivered-log entry per cluster
-            // surfaced in this channel's body. The brief envelope's stories
-            // are the canonical source set (post-cap, post-filter, ⊆ U7
-            // invariant); the formatter shim above maps them into the
-            // raw-shape used by formatDigest, which means the SAME stories
-            // were surfaced to the user.
-            //
-            // Order of operations: send first, write second. If the writer
-            // fails AFTER the channel succeeded, the story is eligible to
-            // re-air on the next tick. We accept that trade-off (extra
-            // edition beats silent suppression of a real delivery
-            // problem) — see digest-delivered-log.mjs's "Failure-mode
-            // trade-off" docblock for the canonical rationale.
-            //
-            // Per-cluster writer is awaited sequentially: under option (a)
-            // we ship ≤12 clusters × ≤5 channels per user, so the
-            // sequential cost is ~bounded at 60 SET commands per user.
-            // Parallelising via Promise.all would add bursty load to the
-            // same Upstash account that's serving the rest of the cron;
-            // sequential is simpler and the latency budget already
-            // tolerates it.
-            // Codex PR #3617 round-4 P2 — iterate cooldownIterableStories
-            // (unified across brief-success + compose-miss). See the
-            // cooldownIterableStories construction above for rationale.
+            // The delivery plan is bounded by the digest pool (DIGEST_MAX_ITEMS).
+            // Flush only this successful channel, including compose-miss stories.
             if (Array.isArray(cooldownIterableStories) && cooldownIterableStories.length > 0) {
+              const commands = [];
               for (const briefStory of cooldownIterableStories) {
                 const clusterId = typeof briefStory?.clusterId === 'string'
                   ? briefStory.clusterId
@@ -3251,64 +3228,37 @@ async function main() {
                   continue;
                 }
                 try {
-                  const writeResult = await writeDeliveredEntry({
+                  commands.push(buildDeliveredCommand({
                     userId: rule.userId,
                     channel: ch.channelType,
-                    ruleId: `${rule.variant ?? 'full'}:${rule.lang ?? 'en'}:${rule.sensitivity ?? 'high'}`,
+                    ruleId: ruleIdComposite,
                     clusterId,
                     sentAt: nowMs,
-                    // Codex PR #3617 P1 — real source count, not the
-                    // 0/1 collapse from BriefStory.source. See the
-                    // sourceCountByClusterId Map construction above the
-                    // U5 cooldown loop for the full rationale.
                     sourceCount: sourceCountByClusterId.get(clusterId) ?? 0,
-                    severity: typeof briefStory?.threatLevel === 'string' ? briefStory.threatLevel : 'unknown',
-                    // Greptile PR #3617 P2 — persist headline so the next
-                    // tick's cooldown evaluator can drive the
-                    // EVOLUTION_NEW_FACT bypass via string-equality
-                    // compare. cooldownIterableStories carries the
-                    // canonical headline in both branches (BriefStory
-                    // shape under brief-success; synthesized from raw
-                    // story.title under compose-miss).
-                    headline: typeof briefStory?.headline === 'string' ? briefStory.headline : '',
-                  });
-                  deliveredLogResults.push(writeResult);
+                    severity: briefStory.threatLevel,
+                    headline: briefStory.headline,
+                  }));
                 } catch (err) {
-                  // writeDeliveredEntry only throws on programmer error
-                  // (empty key components). Network/Upstash failures map
-                  // to {errors: 1} in the tri-state result. A throw here
-                  // means a v4 envelope leaked through with bad fields;
-                  // record as error in the aggregate so it surfaces in
-                  // the summary line below.
                   console.warn(
-                    `[digest] U4 delivered-log: writeDeliveredEntry threw for ` +
+                    `[digest] U4 delivered-log: invalid entry for ` +
                       `user=${rule.userId} channel=${ch.channelType} clusterId=${clusterId}: ${err?.message ?? err}`,
                   );
                   deliveredLogResults.push({ written: 0, conflicts: 0, errors: 1 });
                 }
               }
+              const results = await writeDeliveredCommands(commands);
+              deliveredLogResults.push(...results);
             }
           }
         }
       });
-      // Sprint 1 / U4 summary — one line per user-rule send, not per
-      // (channel, cluster) write. Operators can tail this as a single
-      // line per user. Tri-state counters distinguish:
-      //   - written  = first-time delivered-log entries (cooldown table starts here)
-      //   - conflicts = NX-collide on existing keys (idempotent re-write,
-      //                 happens when the same (channel, rule, cluster)
-      //                 ships twice within the 30d±jitter TTL window —
-      //                 expected for sustained-narrative re-airs)
-      //   - errors   = Upstash transport failure or invariant break —
-      //                next tick re-airs the story to the affected
-      //                channel (see digest-delivered-log.mjs failure-mode
-      //                docblock).
+      // Report all attempted cooldown writes for this user and rule.
       if (deliveredLogResults.length > 0) {
         const aggregate = aggregateDeliveredResults(deliveredLogResults);
         const logFn = aggregate.errors > 0 ? console.warn : console.log;
         logFn(
           `[digest] U4 delivered-log user=${rule.userId} ` +
-            `rule=${rule.variant ?? 'full'}:${rule.lang ?? 'en'}:${rule.sensitivity ?? 'high'} ` +
+            `rule=${ruleIdComposite} ` +
             `written=${aggregate.written} conflicts=${aggregate.conflicts} errors=${aggregate.errors} ` +
             `total=${deliveredLogResults.length}`,
         );
@@ -3486,7 +3436,7 @@ async function main() {
     const composedAtByUser = await fetchBriefComposeTimes(briefOnlyRules.map((r) => r.userId));
     const briefOnly = await composeBriefsForRun(orderBriefOnlyRulesByStaleness(briefOnlyRules, composedAtByUser), nowMs, {
       deadlineMs: Date.now() + BRIEF_ONLY_COMPOSE_BUDGET_MS,
-      ...(runDigestMemo ? { digestFor: runDigestMemo } : {}),
+      ...composeOptions,
     });
     composeSuccess += briefOnly.composeSuccess;
     composeFailed += briefOnly.composeFailed;

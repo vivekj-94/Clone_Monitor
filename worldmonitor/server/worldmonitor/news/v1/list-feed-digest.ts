@@ -1408,9 +1408,10 @@ async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseRe
     return entry;
   }
   const pool = { parsedAt: entry.parsedAt, items: countryItems };
+  const storedPool = process.env.RSS_FEED_COUNTRY_COMPRESSION === '1' ? encodeFeedEntry(pool) : pool;
   const countryKey = rssFeedCountryCacheKey(variant, feed.url);
   const commands = [
-    ['SET', countryKey, JSON.stringify(pool), 'EX', CACHE_TTL_COUNTRY_S],
+    ['SET', countryKey, JSON.stringify(storedPool), 'EX', CACHE_TTL_COUNTRY_S],
     ['SET', feedKey, JSON.stringify(storedFeed(entry)), 'EX', ttlSeconds],
   ];
   const results = await runRedisTransaction(commands);
@@ -2775,6 +2776,8 @@ interface StoryTrack {
   label?: string;
 }
 
+type PreviousStoryTrack = Pick<StoryTrack, 'firstSeen' | 'mentionCount' | 'label'>;
+
 /**
  * Derive the wire lifecycle phase for a story appearing in THIS build cycle.
  *
@@ -2826,7 +2829,7 @@ function derivePhase(track: StoryTrack, nowMs: number = Date.now()): ProtoStoryP
 
 /**
  * Batch-read existing story:track hashes from Redis for a list of title hashes.
- * Returns a Map<titleHash, StoryTrack>. Missing entries are absent from the map.
+ * Missing entries are absent from the map.
  *
  * `unread`, when given, receives every hash whose row could not be read (no
  * time left, a failed pipeline, or a per-command error). Absent from the map
@@ -2837,17 +2840,11 @@ async function readStoryTracks(
   titleHashes: string[],
   deadlineAt = Number.POSITIVE_INFINITY,
   unread?: Set<string>,
-): Promise<Map<string, StoryTrack>> {
+): Promise<Map<string, PreviousStoryTrack>> {
   if (titleHashes.length === 0) return new Map();
-  // currentScore and peakScore are deliberately NOT read here. derivePhase is
-  // the only consumer this handler ever had for them, and it no longer uses a
-  // score at all (#7081 no-go — see derivePhase). peakScore in particular never
-  // existed as a hash field: the peak lives in the story:peak:v1 ZSet, so the
-  // HMGET slot returned null on every sampled production row. Dropping both
-  // trims two fields from every per-story HMGET in the batch. The WRITE side is
-  // unchanged — buildStoryTrackHsetFields still persists currentScore, which
-  // scripts/seed-digest-notifications.mjs reads.
-  const fields = ['firstSeen', 'lastSeen', 'mentionCount', 'sourceCount', STORY_LABEL_FIELD];
+  // This cycle supplies lastSeen and the cluster's sourceCount. Adoption
+  // reads lastSeen separately to check freshness. See derivePhase for #7081.
+  const fields = ['firstSeen', 'mentionCount', STORY_LABEL_FIELD];
   const commands = titleHashes.map(h => [
     'HMGET', STORY_TRACK_KEY(h), ...fields,
   ]);
@@ -2857,20 +2854,18 @@ async function readStoryTracks(
     return new Map();
   }
   const results = await runRedisPipeline(commands, false, timeoutMs);
-  const map = new Map<string, StoryTrack>();
+  const map = new Map<string, PreviousStoryTrack>();
   for (let i = 0; i < titleHashes.length; i++) {
     if (results.length !== titleHashes.length || results[i]?.error) {
       unread?.add(titleHashes[i]!);
       continue;
     }
-    const vals = results[i]?.result as string[] | null;
+    const vals = results[i]?.result as (string | null)[] | null;
     if (!vals || !vals[0]) continue; // firstSeen missing → new story
     map.set(titleHashes[i]!, {
-      firstSeen:    Number(vals[0]),
-      lastSeen:     Number(vals[1] ?? 0),
-      mentionCount: Number(vals[2] ?? 0),
-      sourceCount:  Number(vals[3] ?? 0),
-      ...(typeof vals[4] === 'string' && vals[4] !== '' ? { label: vals[4] } : {}),
+      firstSeen: Number(vals[0]),
+      mentionCount: Number(vals[1] ?? 0),
+      ...(typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
     });
   }
   return map;
@@ -4130,9 +4125,8 @@ function buildStoryTrackHsetFields(
   return [
     'lastSeen', nowStr,
     'currentScore', score,
-    // Canonical adoption may use firstSeen only when this server-derived
-    // eligibility stamp is present. Legacy rows without it fail closed.
-    'anchorEligible', anchorEligible ? '1' : '0',
+    // Only upgrade here. The writer initializes a missing stamp to 0 with HSETNX.
+    ...(anchorEligible ? ['anchorEligible', '1'] : []),
     'title', item.title,
     // #8398: never persist a link that fails the publisher gate (see
     // storyTrackLinkForPersist above — fail-closed, blank on rejection).
@@ -4214,7 +4208,7 @@ function groupByTitleHash(items: readonly ParsedItem[]): Map<string, ParsedItem[
 function storyLabelChanges(
   served: readonly ParsedItem[],
   servable: readonly ParsedItem[],
-  tracks: ReadonlyMap<string, StoryTrack>,
+  tracks: ReadonlyMap<string, PreviousStoryTrack>,
   now: number,
   unread: ReadonlySet<string> = new Set(),
 ): { labelByHash: Map<string, string>; labelChanges: LabelChange[]; labelCounts: LabelCounts } {
@@ -4400,6 +4394,7 @@ async function writeStoryTracking(
 
   const writtenHashes = new Set<string>();
   const aliasMembersByFinal = new Map<string, Set<string>>();
+  const nowStr = String(now);
   let trackingStopped = false;
   for (let batchStart = 0; batchStart < items.length; batchStart += STORY_BATCH_SIZE) {
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
@@ -4413,45 +4408,30 @@ async function writeStoryTracking(
       const sourcesKey = STORY_SOURCES_KEY(hash);
       const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-      const nowStr = String(now);
       const ttl = STORY_TTL;
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);
         const representative = representativeByHash.get(hash) ?? item;
-        const hsetFieldsWithEligibility = buildStoryTrackHsetFields(
+        const anchorEligible = clusterAnchorEligibleByHash?.get(hash)
+          ?? displayedAnchorEligibleByHash.get(hash)
+          ?? false;
+        const hsetFields = buildStoryTrackHsetFields(
           representative,
           nowStr,
           representative.importanceScore,
-          clusterAnchorEligibleByHash?.get(hash)
-            ?? displayedAnchorEligibleByHash.get(hash)
-            ?? false,
+          anchorEligible,
         );
-        const anchorFieldAt = hsetFieldsWithEligibility.indexOf('anchorEligible');
-        const anchorEligible = anchorFieldAt >= 0
-          && hsetFieldsWithEligibility[anchorFieldAt + 1] === '1';
         const label = labelByHash?.get(hash);
         const corroboration = corroborationByHash?.get(hash);
-        const hsetFields = [
-          ...(anchorFieldAt >= 0
-            ? [
-              ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
-              ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
-            ]
-            : hsetFieldsWithEligibility),
-          ...(label ? [STORY_LABEL_FIELD, label] : []),
-          ...(corroboration ? [STORY_CORROBORATION_FIELD(variant, lang), corroboration] : []),
-        ];
+        if (label) hsetFields.push(STORY_LABEL_FIELD, label);
+        if (corroboration) hsetFields.push(STORY_CORROBORATION_FIELD(variant, lang), corroboration);
         commands.push(
           ['HINCRBY', trackKey, 'mentionCount', '1'],
           ['HSET', trackKey, ...hsetFields],
-          // Eligibility is monotonic: an eligible mention upgrades the stamp,
-          // while an ineligible mention can initialize it to 0 without
-          // erasing a prior 1. Exactly one command handles the field, keeping
-          // every Redis request inside the hard command budget.
-          anchorEligible
-            ? ['HSET', trackKey, 'anchorEligible', '1']
-            : ['HSETNX', trackKey, 'anchorEligible', '0'],
+        );
+        if (!anchorEligible) commands.push(['HSETNX', trackKey, 'anchorEligible', '0']);
+        commands.push(
           ['HSETNX', trackKey, 'firstSeen', nowStr],
           ['EXPIRE', trackKey, ttl],
           ['ZADD', accKey, nowStr, hash],
@@ -5149,7 +5129,7 @@ async function buildDigest(
     const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
       .catch(() => {
         for (const hash of uniqueHashes) unreadTracks.add(hash);
-        return new Map<string, StoryTrack>();
+        return new Map<string, PreviousStoryTrack>();
       });
 
     // #9093 label history. Only full/en records it: the story:track row is

@@ -639,8 +639,13 @@ function upstashGet(key, onFailure, timeoutMs = 5000) {
   });
 }
 
-function upstashSet(key, value, ttlSeconds) {
-  return new Promise((resolve) => {
+function upstashSet(key, value, ttlSeconds, { deadlineMs } = {}) {
+  return new Promise((settle) => {
+    let deadline;
+    const resolve = (result) => {
+      if (deadline) clearTimeout(deadline);
+      settle(result);
+    };
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
     const cmd = ttlSeconds != null
@@ -668,6 +673,7 @@ function upstashSet(key, value, ttlSeconds) {
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => { req.destroy(); resolve(false); });
+    if (deadlineMs) deadline = setTimeout(() => { req.destroy(); resolve(false); }, deadlineMs);
     req.end(body);
   });
 }
@@ -1246,7 +1252,7 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       });
       if (!dedupDecision.shouldPublish) {
         if (!dedupDecision.isDuplicate) return false;
-        console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
+        notifyDedupHits++;
         // A repeat of an alerted story still goes to API webhook subscribers,
         // on the title identity they had before the story key. Each one filters
         // by its own importance floor, severity and keywords, so the sighting
@@ -1380,6 +1386,10 @@ let upstreamDrainScheduled = false;
 const clients = new Set();
 let messageCount = 0;
 let droppedMessages = 0;
+// Counts since the last monitor line. A miss can end in a 304 or an error.
+let notifyDedupHits = 0;
+let rssMisses = 0;
+let rss304s = 0;
 const requestRateBuckets = new Map(); // key: route:ip -> { count, resetAt }
 const logThrottleState = new Map(); // key: event key -> timestamp
 
@@ -6504,43 +6514,33 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const chunk = askTitles.slice(b, b + CLASSIFY_BATCH_SIZE);
     const llmResult = await classifyFetchLlm(chunk);
 
-    if (!Array.isArray(llmResult)) {
-      for (const title of chunk) {
-        await upstashSetNx(classifyKeyFor(title), { level: '_skip', timestamp: Date.now() }, CLASSIFY_SKIP_TTL);
-        skipped++;
-        copiesOf(title).forEach(countUnlabelled);
-      }
-      continue;
-    }
-
-    // Only titles that can alert: labelled critical or high, from a digest feed.
+    // Keep the first valid answer per index, in the model's response order.
     const acceptedLevels = new Map();
-    for (const entry of llmResult) {
-      if (typeof entry?.i === 'number' && !acceptedLevels.has(entry.i)
-        && CLASSIFY_VALID_LEVELS.includes(entry.l) && CLASSIFY_VALID_CATEGORIES.includes(entry.c)) acceptedLevels.set(entry.i, entry.l);
+    const accepted = [];
+    for (const entry of Array.isArray(llmResult) ? llmResult : []) {
+      const idx = entry?.i;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= chunk.length || acceptedLevels.has(idx)) continue;
+      if (!CLASSIFY_VALID_LEVELS.includes(entry.l) || !CLASSIFY_VALID_CATEGORIES.includes(entry.c)) continue;
+      acceptedLevels.set(idx, entry.l);
+      accepted.push({ title: chunk[idx], level: entry.l, category: entry.c });
     }
     // Every copy of an alertable story, each on its own coverage.
     const observedPublishers = await readObservedPublishers(chunk.flatMap((title, i) =>
       ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX) : []));
-    const crossWording = await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers);
-    const classifiedSet = new Set();
+    const crossWording = accepted.length ? await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers) : new Map();
+    const labelWrites = [];
     const labelled = [];
     const poolClassifiedFields = [];
-    for (const entry of llmResult) {
-      const idx = entry?.i;
-      if (typeof idx !== 'number' || idx < 0 || idx >= chunk.length) continue;
-      if (classifiedSet.has(idx)) continue;
-      const level = CLASSIFY_VALID_LEVELS.includes(entry?.l) ? entry.l : null;
-      const category = CLASSIFY_VALID_CATEGORIES.includes(entry?.c) ? entry.c : null;
-      if (!level || !category) continue;
-      classifiedSet.add(idx);
-      // The judged families ride on the label, so its cached republish scores
-      // as this one does without asking the judge again.
-      const corroboratedBy = level === 'critical' ? crossWording.get(chunk[idx])?.families : undefined;
-      await upstashSet(classifyKeyFor(chunk[idx]), { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) }, CLASSIFY_CACHE_TTL);
+    for (const { title: asked, level, category } of accepted) {
+      const corroboratedBy = level === 'critical' ? crossWording.get(asked)?.families : undefined;
+      const value = { level, category, timestamp: Date.now(), ...(corroboratedBy ? { corroboratedBy } : {}) };
+      const alertable = level === 'critical' || level === 'high';
+      // Keep each time-sensitive alert adjacent to its own cache attempt.
+      if (alertable) await upstashSet(classifyKeyFor(asked), value, CLASSIFY_CACHE_TTL, { deadlineMs: 5000 });
+      else labelWrites.push(['SET', classifyKeyFor(asked), JSON.stringify(value), 'EX', String(CLASSIFY_CACHE_TTL)]);
       classified++;
-      labelled.push({ title: chunk[idx], level });
-      for (const title of copiesOf(chunk[idx])) {
+      labelled.push({ title: asked, level });
+      for (const title of copiesOf(asked)) {
         const copyMeta = allTitles.get(title);
         if (copyMeta?.fromPool && !copyMeta.otherLanguage) {
           poolClassifiedFields.push(poolClassifiedField(title), JSON.stringify({ t: title, l: level }));
@@ -6556,11 +6556,21 @@ async function seedClassifyForVariant(variant, seenTitles) {
         // Notifications are outside seenTitles guard — each variant publishes
         // independently, protected by the variant-scoped Redis scan-dedup key.
         // The wordings matched for the asked copy are the story's.
-        if (level === 'critical' || level === 'high') {
-          publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(chunk[idx]) });
+        if (alertable) {
+          publishAlert(title, level, category, { observed: observedPublishers.get(title), crossWording: crossWording.get(asked) });
         }
       }
     }
+
+    const unanswered = chunk.filter((_, i) => !acceptedLevels.has(i));
+    for (const title of unanswered) {
+      // NX: a skip marker never replaces a real label another writer stored.
+      labelWrites.push(['SET', classifyKeyFor(title), JSON.stringify({ level: '_skip', timestamp: Date.now() }), 'NX', 'EX', String(CLASSIFY_SKIP_TTL)]);
+    }
+    // Audit records classification even when the cache write fails.
+    const pendingLabels = labelWrites.length
+      ? upstashPipeline(labelWrites, { timeoutMs: 5000, deadlineMs: 5000 }).catch(() => null)
+      : null;
 
     if (poolClassifiedFields.length > 0) {
       const dayKey = poolClassifiedDayKey(classifyNow);
@@ -6577,16 +6587,14 @@ async function seedClassifyForVariant(variant, seenTitles) {
       }
     }
 
-    for (let i = 0; i < chunk.length; i++) {
-      if (!classifiedSet.has(i)) {
-        // NX: a skip marker never replaces a real label another writer stored.
-        await upstashSetNx(classifyKeyFor(chunk[i]), { level: '_skip', timestamp: Date.now() }, CLASSIFY_SKIP_TTL);
-        skipped++;
-        copiesOf(chunk[i]).forEach(countUnlabelled);
-      }
+    await pendingLabels;
+    for (const title of unanswered) {
+      skipped++;
+      copiesOf(title).forEach(countUnlabelled);
     }
 
-    // Last, and read-only: every label above is already cached and published.
+    if (!Array.isArray(llmResult)) continue;
+    // Last, and read-only: the cache and alert attempts have already run.
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];
@@ -15168,7 +15176,7 @@ async function handleRelayRequest(req, res) {
         }
       }
 
-      logThrottled('log', `rss-miss:${feedUrl}`, '[Relay] RSS request (MISS):', feedUrl);
+      rssMisses++;
 
       const fetchPromise = new Promise((resolveInFlight, rejectInFlight) => {
       let responseHandled = false;
@@ -15290,7 +15298,7 @@ async function handleRelayRequest(req, res) {
             rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
-            logThrottled('log', `rss-revalidated:${feedUrl}`, '[Relay] RSS 304 revalidated:', feedUrl);
+            rss304s++;
             sendCompressed(req, res, 200, {
               'Content-Type': rssCached.contentType || 'application/xml',
               'Cache-Control': 'public, max-age=300',
@@ -17568,7 +17576,11 @@ wss.on('connection', (ws, req) => {
 setInterval(() => {
   const mem = process.memoryUsage();
   const rssGB = mem.rss / 1024 / 1024 / 1024;
-  console.log(`[Monitor] rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB/${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB external=${(mem.external / 1024 / 1024).toFixed(0)}MB vessels=${vessels.size} density=${densityGrid.size} candidates=${candidateReports.size} msgs=${messageCount} dropped=${droppedMessages}`);
+  console.log(`[Monitor] rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB/${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB external=${(mem.external / 1024 / 1024).toFixed(0)}MB vessels=${vessels.size} density=${densityGrid.size} candidates=${candidateReports.size} msgs=${messageCount} dropped=${droppedMessages}`
+    + ` notifyDedupHits=${notifyDedupHits} rssMisses=${rssMisses} rss304s=${rss304s}`);
+  notifyDedupHits = 0;
+  rssMisses = 0;
+  rss304s = 0;
   if (rssGB > MEMORY_CLEANUP_THRESHOLD_GB) {
     console.warn(`[Monitor] High memory (${rssGB.toFixed(2)}GB > ${MEMORY_CLEANUP_THRESHOLD_GB}GB) — forcing aggressive cleanup`);
     cleanupAggregates();

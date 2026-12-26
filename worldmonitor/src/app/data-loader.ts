@@ -3349,7 +3349,7 @@ export class DataLoaderManager implements AppModule {
         }
       }
 
-      // Sector heatmap: always attempt loading regardless of market rate-limit status
+      // Sector heatmap loading is independent of market rate-limit status.
       // Symbols whose valuation was replayed from the seeder's last-good snapshot
       // rather than fetched this cycle. Without this the panel would present
       // records up to 7 days old as current.
@@ -3383,7 +3383,7 @@ export class DataLoaderManager implements AppModule {
           hydratedSectors.valuations,
           readStaleValuationSymbols(hydratedSectors),
         );
-      } else {
+      } else if (heatmapPanel || this.ctx.panelSettings?.heatmap?.enabled) {
         // If hydrated had sectors but no valuations field, render performance
         // tiles immediately so users see heatmap data while the live fetch runs.
         if (hydratedSectors?.sectors?.length) {
@@ -4550,22 +4550,22 @@ export class DataLoaderManager implements AppModule {
       }
     })());
 
-    tasks.push((async () => {
-      try {
-        const { fetchInternalDisplacement } = await import('@/services/displacement');
-        const internal = await fetchInternalDisplacement();
-        if (internal.operations.length === 0) return;
-        this.callPanel('displacement', 'setInternalData', internal);
-        if (this.ctx.mapLayers.displacement) {
-          this.ctx.map?.setInternalDisplacement(internal);
-        }
-      } catch (error) {
-        console.error('[Intelligence] IOM DTM displacement fetch failed:', error);
-      }
-    })());
-
-    // On-demand key: only fetched when something shows it.
+    // Country data needs the UNHCR summary above even when both displacement views are off.
     if (this.ctx.mapLayers.displacement || this.ctx.panelSettings['displacement']?.enabled) {
+      tasks.push((async () => {
+        try {
+          const { fetchInternalDisplacement } = await import('@/services/displacement');
+          const internal = await fetchInternalDisplacement();
+          if (internal.operations.length === 0) return;
+          this.callPanel('displacement', 'setInternalData', internal);
+          if (this.ctx.mapLayers.displacement) {
+            this.ctx.map?.setInternalDisplacement(internal);
+          }
+        } catch (error) {
+          console.error('[Intelligence] IOM DTM displacement fetch failed:', error);
+        }
+      })());
+
       tasks.push((async () => {
         try {
           const { fetchCrossBorderArrivals } = await import('@/services/displacement');
@@ -4739,10 +4739,13 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setTrafficAnomalies(r.anomalies);
       this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
     }).catch(() => {});
-    fetchInternetConnectivity().then(r => {
-      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
-      this.callPanel('internet-disruptions', 'setConnectivity', r);
-    }).catch(() => {});
+    // Connectivity is panel-only here. Keep hidden mounted panels current for reopening.
+    if (this.ctx.panelSettings?.['internet-disruptions']?.enabled || this.ctx.panels['internet-disruptions']) {
+      fetchInternetConnectivity().then(r => {
+        if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+        this.callPanel('internet-disruptions', 'setConnectivity', r);
+      }).catch(() => {});
+    }
     this.deliverDdosAttacks(true);
   }
 
