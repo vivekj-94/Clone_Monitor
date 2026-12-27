@@ -590,6 +590,7 @@ export class App {
     // pass. A scroll only needs data for panels entering range for the first
     // time; re-running loaded panels re-fetched their data on every frame.
     if (event?.type === 'resize') this.visiblePanelPrimeFullPass = true;
+    else this.panelLayout.updatePanelLookahead(true);
     if (this.visiblePanelPrimeRaf !== null) return;
     this.visiblePanelPrimeRaf = window.requestAnimationFrame(() => {
       this.visiblePanelPrimeRaf = null;
@@ -606,6 +607,7 @@ export class App {
   };
   private readonly handleConnectivityChange = (): void => {
     this.updateConnectivityUi();
+    this.panelLayout.updatePanelLookahead();
   };
   private readonly handleI18nResourcesLoaded = (ev: Event): void => {
     const language = (ev as CustomEvent<I18nResourcesLoadedDetail>).detail?.language;
@@ -1683,7 +1685,7 @@ export class App {
           const current = loadDisabledFeedList([]);
           const migrated = migrateRegionalFeedRolloutDefaultsV5(
             { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current) },
-            buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang),
+            buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, userLang, new Set(current)),
           );
           const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
           if (JSON.stringify(updated) !== JSON.stringify(current)) {
@@ -3122,6 +3124,7 @@ export class App {
                 }),
               );
               assertAccountStillCurrent(userId, operation);
+              this.panelLayout.reloadTeamDashboards();
               showToast(isEnterpriseInvite ? 'You have joined the Enterprise account' : 'Pro seat activated');
             } catch (err) {
               const kind = businessInviteErrorKind(err);
