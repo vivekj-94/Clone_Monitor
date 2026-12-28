@@ -150,7 +150,7 @@ import { evaluateCooldown } from './lib/digest-cooldown-decision.mjs';
 import { emitCooldownShadowLog } from './lib/digest-cooldown-shadow-log.mjs';
 import { buildDigestDeliveryPlan } from './lib/digest-delivery-plan.mjs';
 import { selectDigestChannelContent } from './lib/digest-channel-content.mjs';
-import { BRIEF_REDIS_TIMEOUT_MS, briefL10nEnvOverrideWarning, briefL10nTarget, fetchBriefL10nConfig, localizeBrief, readBriefL10nConfig, storeBrief } from './lib/brief-l10n.mjs';
+import { BRIEF_REDIS_TIMEOUT_MS, briefL10nEnvOverrideWarning, briefL10nOutcome, briefL10nTarget, fetchBriefL10nConfig, localizeBrief, readBriefL10nConfig, storeBrief } from './lib/brief-l10n.mjs';
 import { isRtlLanguage } from '../shared/ui-languages.js';
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
@@ -1210,6 +1210,9 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
 
   // RTL channels: keep the Latin source list's brackets and commas in order (U+2068 FSI … U+2069 PDI).
   const isolate = (text) => (isRtlLanguage(lang) ? `\u2068${text}\u2069` : text);
+  // A story the brief left in English reads left to right (U+2066 LRI … U+2069 PDI).
+  const inEnglish = (item) => item.lang === 'en' && lang !== 'en';
+  const ltr = (item, text) => (inEnglish(item) && isRtlLanguage(lang) ? `\u2066${text}\u2069` : text);
   const lines = [esc(briefT(lang, 'digest.header', { date: dateStr })), ''];
 
   const buckets = { critical: [], high: [], medium: [] };
@@ -1229,13 +1232,13 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
         ? ` ${isolate(`[${item.sources.slice(0, 3).join(', ')}${item.sources.length > 3 ? ` +${item.sources.length - 3}` : ''}]`)}`
         : '';
       const coverage = digestCoverageText(item, lang);
-      lines.push(`  \u2022 ${formatDigestItemTitle(stripSourceSuffix(item.title), item.link, target)}${esc(src)}${coverage ? esc(` \u00b7 ${coverage}`) : ''}`);
+      lines.push(`  \u2022 ${ltr(item, formatDigestItemTitle(stripSourceSuffix(item.title), item.link, target))}${esc(src)}${coverage ? esc(` \u00b7 ${coverage}`) : ''}`);
       // Append the RSS description as a short context line when upstream
       // persisted one. Truncated at a word boundary to ~200 chars to keep
       // the plain-text email terse. Empty \u2192 no context line (R6).
       if (typeof item.description === 'string' && item.description.length > 0) {
-        const trimmed = truncateForDisplay(item.description, 200, lang);
-        lines.push(`    ${esc(trimmed)}`);
+        const trimmed = truncateForDisplay(item.description, 200, inEnglish(item) ? 'en' : lang);
+        lines.push(`    ${ltr(item, esc(trimmed))}`);
       }
     }
     if (items.length > limit) lines.push(esc(`  ${briefT(lang, 'digest.andMore', { n: items.length - limit })}`));
@@ -1609,7 +1612,8 @@ async function sendNotion(userId, document, channel) {
     userAgent: 'worldmonitor-digest/1.0',
     deliveryErrorClass,
   });
-  if (result.skipped) return false;
+  // null: the connection changed mid-delivery, so nothing was attempted.
+  if (result.skipped) return null;
   return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
 }
 
@@ -2474,8 +2478,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       }
       const st = outcome.stats ?? {};
       console.log(
-        `[digest] brief l10n user=${userId} lang=${targetLang} outcome=${outcome.ok ? 'ok' : 'fallback'}`
-          + ` reason=${outcome.ok ? 'none' : outcome.reason}`
+        `[digest] brief l10n user=${userId} lang=${targetLang} ${briefL10nOutcome(outcome, finalEnvelope.data.stories.length)}`
           + ` shared_ms=${st.sharedMs ?? 0} user_ms=${st.userMs ?? 0}`
           + ` shared_hit=${st.sharedHits ?? 0}/${(st.sharedHits ?? 0) + (st.sharedMisses ?? 0)}`
           + ` user_hit=${st.userHits ?? 0}/${(st.userHits ?? 0) + (st.userMisses ?? 0)}`,
@@ -2747,6 +2750,13 @@ async function main() {
   // They count as failures in health, but that state is stored user data
   // that repeats on every tick, so it never makes a run exit non-zero.
   let ownershipMissingFailed = 0;
+  // Users whose send was delivered or refused this tick, per channel type.
+  // A channel send that returns false is retried on the next tick, so one
+  // destination that keeps refusing (a deleted webhook, a bounced address)
+  // must not mark the run unhealthy. A type that refused several users and
+  // delivered to none is a provider or configuration outage.
+  const channelOutcomes = new Map();
+  const CHANNEL_OUTAGE_MIN_USERS = 3;
   // Sprint 1 / U2 hardening — track which users we've already warned
   // about a compose-miss so each user gets ONE warn per cron tick, not
   // one per rule iteration. See the briefForUser-missing branch below.
@@ -3193,6 +3203,7 @@ async function main() {
       await withDeliveryReports(async () => {
         for (const ch of deliverableChannels) {
           let ok = false;
+          let attempted = true;
           if (ch.channelType === 'telegram' && ch.chatId) {
             // Phase 8: send the 3-image carousel first (best-effort), then
             // the full text. Caption on the carousel is a short teaser —
@@ -3251,6 +3262,13 @@ async function main() {
             // exactly matches what U4 stamped + U5 evaluated for that
             // (user, rule, tick).
             ok = await sendWebhook(rule.userId, ch.webhookEnvelope, canonicalFormatterStories, briefLead, ch.webhookSecret, ch);
+          } else {
+            attempted = false;
+          }
+          if (attempted && ok !== null) {
+            const outcome = channelOutcomes.get(ch.channelType) ?? { delivered: new Set(), refused: new Set() };
+            (ok ? outcome.delivered : outcome.refused).add(rule.userId);
+            channelOutcomes.set(ch.channelType, outcome);
           }
           if (ok) {
             anyDelivered = true;
@@ -3468,8 +3486,19 @@ async function main() {
   // for up to BRIEF_ONLY_COMPOSE_BUDGET_MS, and a deploy that stopped the
   // container during it left no heartbeat for a run that had already
   // delivered every digest. The writes at the end of the run replace this one.
-  const sendPhaseRun = sendFailed > 0
-    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: `send_failed:${sendFailed}:sent:${sentCount}` }
+  const channelOutages = [...channelOutcomes]
+    .filter(([, outcome]) => outcome.delivered.size === 0 && outcome.refused.size >= CHANNEL_OUTAGE_MIN_USERS)
+    .map(([channelType]) => channelType)
+    .sort();
+  if (channelOutages.length > 0) {
+    console.warn(`[digest] channel outage: every attempted send refused for ${channelOutages.join(', ')}`);
+  }
+  const sendErrors = [
+    ...(sendFailed > 0 ? [`send_failed:${sendFailed}:sent:${sentCount}`] : []),
+    ...(channelOutages.length > 0 ? [`channel_outage:${channelOutages.join(',')}`] : []),
+  ];
+  const sendPhaseRun = sendErrors.length > 0
+    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: sendErrors.join(';') }
     : { startedAtMs: nowMs, sentCount };
   await writeDigestLastRunMeta(sendPhaseRun);
 
@@ -3520,7 +3549,7 @@ async function main() {
       startedAtMs: nowMs,
       status: 'error',
       sentCount,
-      errorReason: `brief_compose_failed:${composeFailed}:success:${composeSuccess}`,
+      errorReason: [...sendErrors, `brief_compose_failed:${composeFailed}:success:${composeSuccess}`].join(';'),
     });
     // process.exit does not drain in-flight promises — flush fire-and-forget
     // llm_call telemetry first (bounded by the 1.5s fetch timeout).
@@ -3531,12 +3560,13 @@ async function main() {
   // Per-rule send failures. A partial failure is recorded as a SEED_ERROR
   // heartbeat but keeps the run green, since the failed rules are retried
   // on the next tick. A tick where no send succeeded still exits non-zero,
-  // so an Upstash or relay outage keeps Railway red. Missing ownership
-  // proof alone does not: it would crash every tick with nothing else due.
-  if (sendFailed > 0) {
+  // so an Upstash, relay or channel-provider outage keeps Railway red.
+  // Missing ownership proof alone does not: it would crash every tick with
+  // nothing else due.
+  if (sendErrors.length > 0) {
     await writeDigestLastRunMeta(sendPhaseRun);
-    if (sentCount === 0 && sendFailed > ownershipMissingFailed) {
-      console.warn(`[digest] send: exiting non-zero — all ${sendFailed} attempted rule(s) failed`);
+    if (sentCount === 0 && (sendFailed > ownershipMissingFailed || channelOutages.length > 0)) {
+      console.warn(`[digest] send: exiting non-zero — nothing sent (${sendPhaseRun.errorReason})`);
       await flushPendingLlmEvents();
       process.exit(1);
     }

@@ -310,7 +310,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
-  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
+  // Read through the shared public URL; the seed runs every 30 minutes. 'fast'
+  // keeps a CDN copy to 15 minutes, 'slow' would allow 75.
+  '/api/infrastructure/v1/list-internet-connectivity': 'fast',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',
@@ -375,13 +377,15 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/radiation/v1/list-radiation-observations': 'slow',
   '/api/thermal/v1/list-thermal-escalations': 'slow',
   '/api/research/v1/list-tech-events': 'daily',
-  '/api/military/v1/get-usni-fleet-report': 'daily',
+  // Read through the shared public URL. 'daily' would keep a replaced report on
+  // the CDN for up to 28 hours; 'slow' keeps it for 75 minutes.
+  '/api/military/v1/get-usni-fleet-report': 'slow',
   '/api/military/v1/list-defense-patents': 'daily',
   '/api/conflict/v1/list-ucdp-events': 'daily',
   '/api/conflict/v1/get-humanitarian-summary': 'daily',
   '/api/conflict/v1/list-iran-events': 'slow',
   '/api/displacement/v1/get-displacement-summary': 'daily',
-  '/api/displacement/v1/get-internal-displacement': 'daily',
+  '/api/displacement/v1/get-internal-displacement': 'slow',
   '/api/displacement/v1/get-cross-border-movements': 'daily',
   '/api/displacement/v1/get-population-exposure': 'daily',
   '/api/economic/v1/get-bis-policy-rates': 'daily',
@@ -1220,13 +1224,22 @@ export function hasCredentialBearingHeader(request: Request): boolean {
   return CREDENTIAL_BEARING_HEADERS.some((header) => Boolean(request.headers.get(header)));
 }
 
-// Only bounded reads. Military viewports write to Redis and PizzINT must
-// evaluate its source freshness deadline after admission.
+// Only bounded reads. Military viewports write to Redis, so they wait. The
+// handler may apply a time cutoff before admission, so a route with one belongs
+// here only if callers may already reuse its answer for longer than the limit
+// check takes (natural events, max-age=300). PizzINT's full status is no-store,
+// so it checks its source deadline after admission. Calls that arrive before a
+// denial is known have already started their read, so a large read belongs here
+// only if instances reuse it (ACLED, UCDP). Displacement (120 KB) and commodity
+// quotes (58 KB) read Redis on every call and stay out.
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
   '/api/conflict/v1/list-acled-events',
   '/api/conflict/v1/list-ucdp-events',
   '/api/unrest/v1/list-unrest-events',
+  '/api/military/v1/get-usni-fleet-report',
+  '/api/military/v1/get-theater-posture',
+  '/api/natural/v1/list-natural-events',
 ]);
 
 // Bounded per-isolate memo of accounts currently denied by the per-account burst
