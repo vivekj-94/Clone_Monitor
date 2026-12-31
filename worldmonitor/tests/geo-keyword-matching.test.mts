@@ -14,6 +14,13 @@ describe('tokenizeForMatch', () => {
     assert.deepStrictEqual(t.ordered, ['assad', 'forces', 'advance']);
   });
 
+  it('stays fast on a long run of punctuation inside a word', () => {
+    const start = performance.now();
+    const t = tokenizeForMatch(`a${'!'.repeat(100_000)}b`);
+    assert.deepStrictEqual(t.ordered, ['a', 'b']);
+    assert.ok(performance.now() - start < 1_000); // about 5 s when trimming was quadratic
+  });
+
   it('strips leading/trailing punctuation', () => {
     const t = tokenizeForMatch('"Syria!" (conflict)');
     assert.ok(t.words.has('syria'));
@@ -46,6 +53,31 @@ describe('tokenizeForMatch', () => {
     const t = tokenizeForMatch('--- *** !!!');
     assert.strictEqual(t.words.size, 0);
     assert.strictEqual(t.ordered.length, 0);
+  });
+
+  it('collapses dotted initialisms without altering single initials or hostnames', () => {
+    assert.ok(matchKeyword(tokenizeForMatch('Drones spotted over U.K. airbase'), 'uk'));
+    assert.ok(matchKeyword(tokenizeForMatch("U.K.'s airbase stays on alert"), 'uk'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.A.E. and E.U. sign U.S.A. deal'), 'uae'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.A.E. and E.U. sign U.S.A. deal'), 'eu'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.A.E. and E.U. sign U.S.A. deal'), 'usa'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.S./U.K. joint patrol'), 'us'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.S./U.K. joint patrol'), 'uk'));
+
+    const usSudan = tokenizeForMatch('U.S. Sudan sanctions target military leaders');
+    assert.deepStrictEqual(usSudan.ordered.slice(0, 2), ['us', 'sudan']);
+    assert.ok(matchKeyword(usSudan, 'us'));
+
+    const sSudan = tokenizeForMatch('S. Sudan rebels attack Juba');
+    assert.deepStrictEqual(sSudan.ordered.slice(0, 2), ['s', 'sudan']);
+
+    const nonInitials = tokenizeForMatch('Check example.org and a.b.c and foo.u.s.');
+    assert.ok(!matchKeyword(nonInitials, 'us'));
+    assert.ok(!matchKeyword(nonInitials, 'ab'));
+
+    const start = performance.now();
+    tokenizeForMatch('a.'.repeat(50_000));
+    assert.ok(performance.now() - start < 1_000);
   });
 });
 
