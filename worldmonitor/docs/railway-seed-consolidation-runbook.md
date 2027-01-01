@@ -1404,7 +1404,7 @@ last-good observations with an unavailable source status.
 | **Replaces** | 6 services |
 | **Net savings** | 5 slots |
 | **Members** | BIS Data (12h), CBR Rates (daily), BoC Valet (daily), StatCan WDS (daily), China Macro (36h), China Release Calendar (36h), China Policy Events (6h), BIS Extended (12h), BLS Series (daily), Eurostat (daily), Eurostat House Prices (7d), Eurostat Government Debt (2d), Eurostat Industrial Production (daily), IMF Macro (30d), National Debt (30d), National Debt Treasury anchor (daily; first at 10:00, second at 08:00 and 09:00), FAO FFPI (daily), World Bank External Debt (30d), BIS LBS (7d), FATF Listing (30d), Education Attainment (7d), World CPI IMF (daily), World CPI Eurostat (daily), World CPI JP e-Stat (daily), World CPI AU ABS (daily) |
-| **Wall budget** | 550 seconds, with bounded parallel freshness prefetch. The runner defers a section when its timeout plus 10-second kill grace cannot fit, leaving time for the scheduler's bounded acknowledgement before Railway's 600-second limit. Physical Premiums leads 08:00 and 09:00 with the National Debt Treasury anchor second; Education leads Sunday 08:00 with the Treasury anchor second and Physical third. At 10:00, the Treasury anchor leads, then one macro member according to the persistent `bundle:turn:macro` cursor, followed by Physical and the remaining rotated members. The existing scheduler lease prevents overlapping rotation turns; completed failed runs advance the cursor too. Every macro member, including never-seeded food feeds, therefore receives a first admission slot within one rotation, even if earlier members repeatedly time out. Completed members skip through their interval gates. Apply the updated source-controlled cron only during an approved Railway rollout. |
+| **Wall budget** | 550 seconds, with bounded parallel freshness prefetch. The runner defers a section when its timeout plus 10-second kill grace cannot fit, leaving time for the scheduler's bounded acknowledgement before Railway's 600-second limit. Physical Premiums leads 08:00 and 09:00 with the National Debt Treasury anchor second; Education leads Sunday 08:00 with the Treasury anchor second and Physical third. At 10:00, the Treasury anchor leads, then one macro member according to the persistent `bundle:turn:macro` cursor, followed by Physical and the remaining rotated members. The existing scheduler lease prevents overlapping rotation turns; completed failed runs advance the cursor too. Every macro member, including never-seeded food feeds, therefore receives a first admission slot within one rotation, even if earlier members repeatedly time out. Completed members skip through their interval gates. A member whose source failed twice in a row (`GRACEFUL_FAIL` or `PUBLISH_BLOCKED`) gets one attempt per UTC day until it succeeds. The other ticks log `status=BACKOFF` and count it as skipped. A new build does not lift the pause. To retry sooner, delete `bundle:section-failure:macro:<member>`. Crashes and timeouts are never paused. Apply the updated source-controlled cron only during an approved Railway rollout. |
 
 ### Bundle 9: seed-bundle-health
 
@@ -1713,9 +1713,9 @@ to use rules alone. USGS never goes to models.
 The scheduled worker has 199 local media candidates across 50 states and DC,
 plus California emergency management and Delaware State Police. The list in
 `scripts/shared/us-local-feeds.js` is separate from the general news catalog.
-Listing a host neither permits redistribution nor adds it to active provider
-counts. Remove the candidate-only attribution exclusion for approved providers
-when rolling them out and regenerate the inventory.
+Listing a host does not itself grant redistribution rights; active rollout is
+still gated by `US_INCIDENT_LOCAL_RIGHTS`, and rolled-out providers are counted
+in active source attribution via `npm run generate`.
 
 With the US pilot on, set `US_INCIDENT_LOCAL_RIGHTS` to the same comma-separated
 exact hostnames on ingestion, producer, API and participating dispatchers.
