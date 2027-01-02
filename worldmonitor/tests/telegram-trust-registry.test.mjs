@@ -20,7 +20,6 @@ import { fileURLToPath } from 'node:url';
 import {
   TELEGRAM_CHANNEL_TRUST,
   TELEGRAM_HANDLE_TO_PUBLIC_NAME,
-  TELEGRAM_SOURCE_TIERS,
   resolveTelegramSourceName,
 } from '../shared/telegram-channel-trust.ts';
 import {
@@ -130,28 +129,16 @@ describe('Telegram trust registry (#6600)', () => {
       assert.equal(getSourceType(entry.name), entry.type, `${entry.name} SOURCE_TYPES`);
       assert.equal(getSourcePropagandaRisk(entry.name).risk, entry.risk, `${entry.name} propaganda risk`);
       assert.equal(SOURCE_TYPES[entry.name], entry.type);
-      if (!entry.reuseExisting) {
-        assert.ok(
-          Object.prototype.hasOwnProperty.call(SOURCE_PROPAGANDA_RISK, entry.name),
-          `${entry.name} missing SOURCE_PROPAGANDA_RISK`,
-        );
-        assert.ok(
-          Object.prototype.hasOwnProperty.call(TELEGRAM_SOURCE_TIERS, entry.name),
-          `${entry.name} should be in the additive Telegram tier map`,
-        );
-      }
+      assert.ok(
+        Object.prototype.hasOwnProperty.call(SOURCE_PROPAGANDA_RISK, entry.name),
+        `${entry.name} missing SOURCE_PROPAGANDA_RISK`,
+      );
     }
   });
 
-  it('keeps additive Telegram tiers out of the canonical RSS tier JSON', () => {
-    const additiveEntries = TELEGRAM_CHANNEL_TRUST.filter((entry) => !entry.reuseExisting);
-    assert.deepEqual(
-      Object.keys(TELEGRAM_SOURCE_TIERS).sort(),
-      additiveEntries.map((entry) => entry.name).sort(),
-    );
-    for (const entry of additiveEntries) {
+  it('keeps Telegram tiers out of the canonical RSS tier JSON', () => {
+    for (const entry of TELEGRAM_CHANNEL_TRUST) {
       assert.equal(sourceTiers[entry.name], undefined, `${entry.name} must come from the Telegram overlay`);
-      assert.equal(TELEGRAM_SOURCE_TIERS[entry.name], entry.tier);
     }
   });
 
@@ -176,6 +163,18 @@ describe('Telegram trust registry (#6600)', () => {
       assert.equal(isExplicitTierFourSource(name, tierFourSources), tier === 4);
       assert.equal(clientWouldDropKeywordAlert(name, SOURCE_TIERS), tier >= 3);
     }
+  });
+
+  it('rates the Market News Feed headline relay as a tier-4 aggregator, not a wire', () => {
+    const name = 'Market News Feed';
+    const channel = telegramChannels.channels.full.find((entry) => entry.handle === 'marketfeed');
+    assert.equal(channel?.enabled, true);
+    assert.equal(channel.label, name);
+    assert.equal(resolveTelegramSourceName('Mutable channel title', 'marketfeed'), name);
+    assert.equal(getSourceTier(name), 4);
+    assert.equal(getSourceType(name), 'market');
+    assert.equal(getSourcePropagandaRisk(name).risk, 'medium');
+    assert.equal(isExplicitTierFourSource(name, createExplicitTierFourSourceSet(SOURCE_TIERS)), true);
   });
 
   it('keeps the Bellingcat RSS masthead and shared X-overlay ratings after dead Telegram channels leave', () => {

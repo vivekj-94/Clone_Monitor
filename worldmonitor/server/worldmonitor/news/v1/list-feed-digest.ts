@@ -73,6 +73,20 @@ import {
 import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 import { classifyByKeyword, hasHistoricalMarker, type ThreatLevel } from './_classifier';
 import {
+  buildDecisionAudit,
+  decisionAuditCommands,
+  decisionFieldsWritten,
+  markDecisionFieldsSent,
+  needsStoredDecisionFields,
+  rememberStoredDecisionFields,
+  storedDecisionFieldsCommand,
+  unsentDecisionFields,
+  __testing__ as decisionAuditTesting,
+  type AuditObservation,
+  type DecisionAudit,
+  type LabelDecision,
+} from './_decision-audit';
+import {
   buildDigestCoverage,
   cachedAttemptFrom,
   classifyFeedAttempt,
@@ -157,9 +171,10 @@ import {
   DIGEST_ACCUMULATOR_TTL,
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
-import { MAX_SOURCE_CHARS, writeHeadlineHistory } from './_headline-history';
+import { MAX_SOURCE_CHARS, UNSERVED_MAX_AGE_MS, writeHeadlineHistory, writeUnservedHeadlines, type ServedHeadline } from './_headline-history';
 import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
+import { headlineTitleKey } from '../../../../src/shared/headline-title-key';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 // #6428: entity corroboration must count publishers, not feed labels.
 import {
@@ -232,6 +247,9 @@ const COUNTRY_ITEMS_PER_FEED = 100;
 // for the alert pool (#11492), decoupling breaking-wire alert ingestion from
 // the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
 const ALERT_OVERFLOW_MAX_PER_FEED = 50;
+// Bounds per-feed searchOverflowItems so one busy feed cannot bloat rss:feed:v11
+// past encodeFeedEntry's 128 KiB limit across all 62 warmed full:* builds.
+const SEARCH_OVERFLOW_MAX_PER_FEED = ALERT_OVERFLOW_MAX_PER_FEED;
 const MAX_ITEMS_PER_CATEGORY = 20;
 function capCategory(items: ParsedItem[]): ParsedItem[] {
   return items.slice(0, MAX_ITEMS_PER_CATEGORY);
@@ -834,6 +852,10 @@ export interface ParsedItem {
   category: string;
   confidence: number;
   classSource: 'keyword' | 'keyword-historical-downgrade' | 'llm';
+  // Internal to the decision audit (_decision-audit.ts). Never sent to clients.
+  decision?: LabelDecision;
+  promotedFrom?: ThreatLevel;
+  tier12SourceCount?: number;
   importanceScore: number;
   credibilityScore: number;
   corroborationCount: number;
@@ -1297,6 +1319,9 @@ export interface ParseResult {
   // Fresh (<= ALERT_POOL_WINDOW_MS) beyond-cap English entries retained for
   // the alert pool (#11492) without adding extra Redis reads on digest builds.
   alertOverflowItems?: AlertOverflowItem[];
+  // The other beyond-cap entries as fresh as those, in any language: no use to
+  // the alert pool, but Cmd+K searches them (#13290).
+  searchOverflowItems?: AlertOverflowItem[];
   parsedTotal: number;     // titled blocks attempted within the dashboard cap
   droppedUndated: number;  // dashboard entries with empty/unparseable/future dates
   droppedFeedCap?: number; // #4920: items beyond ITEMS_PER_FEED, previously uncounted
@@ -1429,10 +1454,11 @@ async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseRe
  *
  * Exported since #7526 so the country-coverage RPC uses this transport instead
  * of standing up a second RSS fetcher. Its cache key already carries the whole
- * feed URL, so a per-country query is keyed per country for free. Note that
- * `item.level` / `item.category` are stamped by the DIGEST classifier
- * (`./_classifier`); a caller that must agree with the browser re-labels the
- * title with shared/threat-keyword-classifier instead of reading those fields.
+ * feed URL, so a per-country query is keyed per country for free. Both
+ * `./_classifier` and `shared/threat-keyword-classifier` now run the same
+ * keyword tables; callers that need the browser `ThreatClassification` source
+ * union (`'keyword' | 'ml' | 'llm'`) without `'keyword-historical-downgrade'`
+ * still import `shared/threat-keyword-classifier` directly.
  */
 export async function fetchAndParseRss(
   feed: ServerFeed,
@@ -1960,6 +1986,7 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   const items: ParsedItem[] = [];
   const countryItems: NonNullable<ParseResult['countryItems']> = [];
   const alertOverflowItems: AlertOverflowItem[] = [];
+  const searchOverflowItems: AlertOverflowItem[] = [];
   const retainCountryItems = variant === 'full';
   let parsedTotal = 0;
   let droppedUndated = 0;
@@ -2003,10 +2030,9 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
   // One log line per feed for gated pool links: a deep pool can drop dozens.
   const poolLinkDrops = new Map<string, number>();
-  for (const [index, block] of matches.slice(0, parseLimit).entries()) {
+  for (const [index, block] of matches.slice(0, COUNTRY_ITEMS_PER_FEED).entries()) {
     const blockLower = asciiLower(block);
     const forDigest = index < ITEMS_PER_FEED;
 
@@ -2060,14 +2086,13 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     // identity bound.
     const originPublisher = originPublisherTrusted ? extractedOriginPublisher : '';
     if (!forDigest) {
-      const wantAlertOverflow = retainAlertOverflow
-        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED
-        && publishedAt >= alertWindowCutoff;
-      if (!retainCountryItems && !wantAlertOverflow) {
+      const fresh = publishedAt >= alertWindowCutoff;
+      const wantAlertOverflow = fresh && retainAlertOverflow
+        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED;
+      if (!retainCountryItems && !fresh) {
         // Matches are sorted newest-first, so once a non-channel-dated feed
-        // ages past ALERT_POOL_WINDOW_MS (or fills its overflow cap) nothing
-        // later in the feed can qualify.
-        if (!feed.channelDated || alertOverflowItems.length >= ALERT_OVERFLOW_MAX_PER_FEED) break;
+        // ages past ALERT_POOL_WINDOW_MS nothing later in it can qualify.
+        if (!feed.channelDated) break;
         continue;
       }
 
@@ -2095,6 +2120,17 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
             originPublisher, originPublisherTrusted,
           });
         }
+        const overflowItem: AlertOverflowItem = {
+          source: feed.name,
+          title,
+          link,
+          linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+          publishedAt,
+          originPublisher,
+          originPublisherTrusted,
+          lang: feed.lang ?? 'en',
+        };
+        let forAlerts = false;
         if (wantAlertOverflow) {
           const itemCredSource = resolveCredibilitySourceName({
             source: feed.name,
@@ -2103,26 +2139,16 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
           });
           if (declaredSourceTier(itemCredSource) !== 4) {
             const description = extractDescription(block, isAtom, title, blockLower);
-            if (
-              !classifyOpinion({ title, link, description, publishedAt })
+            forAlerts = !classifyOpinion({ title, link, description, publishedAt })
               && !classifyFeelGood({ title, link, description })
               && !classifyEphemeralLiveCoverage({ title, link, description })
-              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name)
-            ) {
-              alertOverflowItems.push({
-                source: feed.name,
-                title,
-                link,
-                linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
-                publishedAt,
-                originPublisher,
-                originPublisherTrusted,
-                lang: feed.lang ?? 'en',
-              });
-            }
+              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name);
           }
         }
-        continue;
+        if (forAlerts) alertOverflowItems.push(overflowItem);
+        else if (fresh && link && searchOverflowItems.length < SEARCH_OVERFLOW_MAX_PER_FEED) {
+          searchOverflowItems.push(overflowItem);
+        }
       }
       continue;
     }
@@ -2210,12 +2236,13 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // Keep dashboard health counters even when its dated items are empty.
   // Later country entries can survive an untitled first-five window; retain
   // them while preserving the digest's empty-result counters and short TTL.
-  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0) return null;
+  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0 && searchOverflowItems.length === 0) return null;
   return {
     items, parsedTotal, droppedUndated,
     ...(parsedTotal > 0 ? { droppedFeedCap } : {}),
     ...(retainCountryItems ? { countryItems } : {}),
     ...(alertOverflowItems.length > 0 ? { alertOverflowItems } : {}),
+    ...(searchOverflowItems.length > 0 ? { searchOverflowItems } : {}),
   };
 }
 
@@ -2525,11 +2552,14 @@ function decodeXmlEntities(s: string): string {
  * unless BOTH fields are actually strings, so callers never need a
  * downstream `typeof` guard before assigning onto `item.category`.
  */
-function parseClassifyCacheHit(raw: unknown): { level: string; category: string } | null {
+function parseClassifyCacheHit(raw: unknown): { level: string; category: string; timestamp?: number } | null {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { level, category } = raw as Record<string, unknown>;
+  const { level, category, timestamp } = raw as Record<string, unknown>;
   if (typeof level !== 'string' || typeof category !== 'string') return null;
-  return { level, category };
+  // When the relay wrote the label. Only the decision audit reads it.
+  return typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp > 0
+    ? { level, category, timestamp }
+    : { level, category };
 }
 
 async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void> {
@@ -2594,6 +2624,12 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
     for (const item of relatedItems) {
       // Labelled from the shared key above; its scoped label is not read.
       if (item.classSource === 'llm') continue;
+      const seen = {
+        keywordLevel: item.level,
+        keywordConfidence: item.confidence,
+        llmLevel: hit.level,
+        labelAt: hit.timestamp ?? null,
+      };
       // L3 defense-in-depth runs FIRST, BEFORE capLlmUpgrade. If the
       // title carries a historical-retrospective marker, force info
       // regardless of what the LLM cache claimed — retrospective content
@@ -2618,6 +2654,7 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
           `[classify] LLM hit forced to info by historical marker: ` +
             `keyword=${item.level} llm=${hit.level} title="${item.title.slice(0, 60)}"`,
         );
+        item.decision = { ...seen, override: hit.level === 'info' ? null : 'hist' };
         item.level = 'info';
         item.category = hit.category;
         item.confidence = 0.9;
@@ -2649,7 +2686,10 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
       // Belt-and-suspenders for substring-keyword-miss contamination.
       //
       // P1 fix on PR #3429 round 4 (Greptile review on commit 96d3c12d7).
-      if (0.9 <= item.confidence) continue;
+      if (0.9 <= item.confidence) {
+        item.decision = { ...seen, override: hit.level === item.level ? null : 'lock' };
+        continue;
+      }
 
       //
       // Cap the LLM upgrade at +2 tiers above the keyword classification
@@ -2665,6 +2705,7 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
             `llm=${hit.level} applied=${cappedLevel} title="${item.title.slice(0, 60)}"`,
         );
       }
+      item.decision = { ...seen, override: cappedLevel === hit.level ? null : 'cap' };
       item.level = cappedLevel;
       item.category = hit.category;
       item.confidence = 0.9;
@@ -3578,7 +3619,12 @@ async function listWholeFeedDigest(
                 'unavailable',
               );
               if (publication === 'unavailable') deferDigestAttempt(digestCacheKey, 30);
-              if (publication === 'accepted') await publishAcceptedLabelCounts(result, responseDeadlineAt);
+              if (publication === 'accepted') {
+                await Promise.all([
+                  publishAcceptedLabelCounts(result, responseDeadlineAt),
+                  publishAcceptedDecisionAudit(result, responseDeadlineAt),
+                ]);
+              }
             } else {
               deferDigestAttempt(digestCacheKey, 30);
               console.warn(
@@ -4107,16 +4153,14 @@ function expectedPublisherHostsForItem(
 // server-owned registry, never from upstream item metadata. Build once so
 // each story lookup stays independent of the number of configured feeds.
 const registeredFeedHostsBySource = new Map<string, Set<string>>();
-for (const categories of Object.values(VARIANT_FEEDS)) {
-  for (const feeds of Object.values(categories)) {
-    for (const feed of feeds) {
-      const host = feedPublisherHost(feed.url);
-      if (!host) continue;
-      const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
-      hosts.add(host);
-      for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
-      registeredFeedHostsBySource.set(feed.name, hosts);
-    }
+for (const feeds of [...Object.values(VARIANT_FEEDS).flatMap((categories) => Object.values(categories)), INTEL_SOURCES]) {
+  for (const feed of feeds) {
+    const host = feedPublisherHost(feed.url);
+    if (!host) continue;
+    const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
+    hosts.add(host);
+    for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
+    registeredFeedHostsBySource.set(feed.name, hosts);
   }
 }
 
@@ -4306,6 +4350,81 @@ function storyCorroborationByHash(
   return byHash;
 }
 
+/** One item as the headline history stores it. */
+function historyHeadline(item: AlertOverflowItem): ServedHeadline {
+  const { publisherName } = resolveItemOrigin(item);
+  return {
+    title: item.title,
+    // The outlet a reader sees. The feed name stands in when no trusted publisher is
+    // known, or its name is longer than history stores, which would drop the headline.
+    source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
+    link: publisherGatedLink(item),
+    publishedAt: item.publishedAt,
+  };
+}
+
+/** Project unserved candidates into slim rows before handing off to waitUntil so full ParsedItems can GC. */
+function collectUnservedHeadlines(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  overflow: readonly AlertOverflowItem[],
+  lang: string,
+  now: number,
+): ServedHeadline[] {
+  // By wording, as history stores them: two feeds can title one article differently.
+  const wording = (item: AlertOverflowItem): string => `${item.link}\n${headlineTitleKey(item.title)}`;
+  const shown = new Set(served.map(wording));
+  return [...servable, ...overflow]
+    .filter((item) => item.publishedAt >= now - UNSERVED_MAX_AGE_MS && !shown.has(wording(item)) && isHeadlineInLanguage(item, lang))
+    .map(historyHeadline);
+}
+
+async function writeUnservedHeadlinesChecked(
+  items: readonly ServedHeadline[],
+  variant: string,
+  lang: string,
+  now: number,
+): Promise<boolean> {
+  try {
+    const confirmed = await writeUnservedHeadlines(items, variant, lang, now);
+    if (!confirmed) console.warn(`[digest] unserved headline write not confirmed for ${variant}:${lang}`);
+    return confirmed;
+  } catch (err) {
+    console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write-unserved', variant, lang },
+      fingerprint: ['headline-history', 'write-unserved-threw'],
+    });
+    return false;
+  }
+}
+
+/**
+ * Record the headlines this build fetched and had no slot for, so Cmd+K finds
+ * a story the category and feed caps kept off the dashboard. In the digest's
+ * language only: a build also fetches every other language's outlets.
+ */
+async function recordUnservedHeadlines(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  overflow: readonly AlertOverflowItem[],
+  variant: string,
+  lang: string,
+  now: number,
+): Promise<boolean> {
+  try {
+    const items = collectUnservedHeadlines(servable, served, overflow, lang, now);
+    return await writeUnservedHeadlinesChecked(items, variant, lang, now);
+  } catch (err) {
+    console.warn(`[digest] unserved headline write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write-unserved', variant, lang },
+      fingerprint: ['headline-history', 'write-unserved-threw'],
+    });
+    return false;
+  }
+}
+
 /**
  * Record the items this build served in the headline history that Cmd+K
  * searches (see _headline-history.ts). Every served item is recorded, not one
@@ -4333,17 +4452,7 @@ async function recordServedHeadlines(
   }
   try {
     const confirmed = await writeHeadlineHistory(
-      items.map((item) => {
-        const { publisherName } = resolveItemOrigin(item);
-        return {
-          title: item.title,
-          // The outlet a reader sees. The feed name stands in when no trusted publisher is
-          // known, or its name is longer than history stores, which would drop the headline.
-          source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
-          link: publisherGatedLink(item),
-          publishedAt: item.publishedAt,
-        };
-      }),
+      items.map(historyHeadline),
       variant,
       lang,
       Date.now(),
@@ -4862,6 +4971,7 @@ async function buildDigest(
             feedName: feed.name,
             items: result.items,
             alertOverflowItems: result.alertOverflowItems ?? [],
+            searchOverflowItems: result.searchOverflowItems ?? [],
             droppedUndated: result.droppedUndated,
             droppedFeedCap: result.droppedFeedCap ?? 0,
           },
@@ -4872,12 +4982,14 @@ async function buildDigest(
     await depthWarming;
 
     const allAlertOverflow: AlertOverflowItem[] = [];
+    const allSearchOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
-      const { category, feedName, items, alertOverflowItems, droppedUndated, droppedFeedCap } = value;
+      const { category, feedName, items, alertOverflowItems, searchOverflowItems, droppedUndated, droppedFeedCap } = value;
       const existing = results.get(category) ?? [];
       existing.push(...items);
       results.set(category, existing);
       if (alertOverflowItems.length > 0) allAlertOverflow.push(...alertOverflowItems);
+      if (searchOverflowItems.length > 0) allSearchOverflow.push(...searchOverflowItems);
       ledgerDrops.undated += droppedUndated;
       ledgerDrops.perFeedCap += droppedFeedCap;
       if (droppedFeedCap > 0) feedCapDrops.set(feedName, (feedCapDrops.get(feedName) ?? 0) + droppedFeedCap);
@@ -5082,12 +5194,14 @@ async function buildDigest(
     for (const item of allItems) {
       const entitySignal = entityCorroborationSignals.get(item.titleHash!);
       item.entityCorroborationCount = entitySignal?.sourceCount ?? 0;
+      item.tier12SourceCount = entitySignal?.tier12SourceCount ?? 0;
       const promotedLevel = promoteDiplomacySeverity(
         item.level,
         item.title,
-        entitySignal?.tier12SourceCount ?? 0,
+        item.tier12SourceCount,
       );
       if (promotedLevel !== item.level) {
+        item.promotedFrom = item.level;
         item.level = promotedLevel;
         item.isAlert = true;
         diplomacySeverityPromotionCount++;
@@ -5124,7 +5238,11 @@ async function buildDigest(
     // Sort by importanceScore desc, then pubDate desc; then truncate per category.
     const slicedByCategory = new Map<string, ParsedItem[]>();
     const servableItems: ParsedItem[] = [];
+    const auditObservations: AuditObservation[] = [];
+    const audited = variant === 'full' && lang === 'en';
     for (const [category, items] of results) {
+      // The sort is stable, so headlines tied on score and time keep this order.
+      const inputOrder = audited ? new Map(items.map((item, index) => [item, index])) : undefined;
       items.sort((a, b) =>
         b.importanceScore - a.importanceScore || b.publishedAt - a.publishedAt,
       );
@@ -5136,6 +5254,7 @@ async function buildDigest(
       servableItems.push(...servable);
       ledgerDrops.perCategoryCap += Math.max(0, servable.length - MAX_ITEMS_PER_CATEGORY);
       slicedByCategory.set(category, capCategory(servable));
+      if (inputOrder) observeDecisions(servable, auditObservations, inputOrder);
     }
 
     const allSliced = [...slicedByCategory.values()].flat();
@@ -5150,9 +5269,9 @@ async function buildDigest(
     // category cap. Runs alongside story tracking within the same deadline.
     const publisherCoverageWrite = recordPublisherCoverage(servableItems, allSliced, buildStart, storyTrackingDeadlineAt)
       .catch((err: unknown) => console.warn('[digest] publisher coverage unavailable:', err));
-    const servableOverflow = revokedUrls.size === 0
-      ? allAlertOverflow
-      : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+    const notRevoked = (item: AlertOverflowItem): boolean => typeof item.link !== 'string' || !revokedUrls.has(item.link);
+    const servableOverflow = allAlertOverflow.filter(notRevoked);
+    const unservedOverflow = [...servableOverflow, ...allSearchOverflow.filter(notRevoked)];
     const poolWrite = (lang === 'en'
       ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
       : recordLabelPool(servableItems, variant, lang, now, storyTrackingDeadlineAt))
@@ -5185,6 +5304,13 @@ async function buildDigest(
     // response is assembled so the isolate cannot be frozen mid-write.
     trace?.mark('writes');
     const headlineHistoryWrite = recordServedHeadlines(allSliced, variant, lang, storyTrackingDeadlineAt);
+    // About ten times the served rows, so it never runs on the response's time:
+    // project slim rows now so full ParsedItems (with descriptions) can GC, then
+    // let the platform finish the Redis write after the response.
+    const unservedItems = collectUnservedHeadlines(servableItems, allSliced, unservedOverflow, lang, now);
+    const unservedWrite = new Promise<void>((resolve) => setTimeout(resolve, 0))
+      .then(() => writeUnservedHeadlinesChecked(unservedItems, variant, lang, now));
+    getUsageScope()?.ctx?.waitUntil(unservedWrite);
 
     // Record changes before persisting the new labels: a story whose entry
     // was not written keeps its previous label, so the change is detected
@@ -5299,6 +5425,7 @@ async function buildDigest(
       coverage,
     };
     if (labelCounts) rememberLabelCounts(response, labelCounts);
+    if (auditObservations.length > 0) pendingDecisionAudits.set(response, buildDecisionAudit(auditObservations, Date.now()));
     return response;
   } finally {
     clearTimeout(deadlineTimeout);
@@ -5334,6 +5461,79 @@ async function writeCoverageLedger(key: string, ledger: unknown, deadlineAt: num
   if (!settled) console.warn('[digest] coverage-ledger write abandoned at the response deadline');
 }
 
+// The decision audit of a build, written only when the gate accepts that build
+// so that "served" means a reader could have seen it.
+const pendingDecisionAudits = new WeakMap<ListFeedDigestResponse, DecisionAudit>();
+
+/**
+ * One observation per headline of a ranked category. For a headline whose LLM
+ * level a rule changed, also whether it would make the category cap at the
+ * LLM's level.
+ */
+function observeDecisions(
+  ranked: ParsedItem[],
+  into: AuditObservation[],
+  inputOrder: Map<ParsedItem, number> = new Map(ranked.map((item, index) => [item, index])),
+): void {
+  const firstOut = ranked[MAX_ITEMS_PER_CATEGORY];
+  const lastIn = ranked[MAX_ITEMS_PER_CATEGORY - 1];
+  // The category sort: higher score first, then newer first, then the order they came in.
+  const ahead = (item: ParsedItem, score: number, other: ParsedItem) =>
+    score > other.importanceScore ||
+    (score === other.importanceScore &&
+      (item.publishedAt > other.publishedAt ||
+        (item.publishedAt === other.publishedAt && (inputOrder.get(item) ?? 0) < (inputOrder.get(other) ?? 0))));
+  ranked.forEach((item, rank) => {
+    const served = rank < MAX_ITEMS_PER_CATEGORY;
+    let servedAtLlmLevel: boolean | null = null;
+    const llmRank = LEVEL_RANK[item.decision?.llmLevel as ThreatLevel];
+    if (item.decision?.override && llmRank != null) {
+      // Without the rule, the diplomacy promotion would have seen the LLM's level.
+      const level = promoteDiplomacySeverity(RANK_TO_LEVEL[llmRank]!, item.title, item.tier12SourceCount ?? 0);
+      const score = computeImportanceScore(
+        level,
+        item.source,
+        Math.max(item.corroborationCount, item.entityCorroborationCount),
+        item.publishedAt,
+        { title: item.title, classSource: 'llm', entityCorroborationCount: item.entityCorroborationCount },
+      );
+      servedAtLlmLevel = served
+        ? !firstOut || ahead(item, score, firstOut)
+        : !!lastIn && ahead(item, score, lastIn);
+    }
+    into.push({ item, served, servedAtLlmLevel });
+  });
+}
+
+async function publishAcceptedDecisionAudit(response: ListFeedDigestResponse, deadlineAt: number): Promise<void> {
+  const audit = pendingDecisionAudits.get(response);
+  if (!audit) return;
+  pendingDecisionAudits.delete(response);
+  const timeoutMs = redisTimeoutForDeadline(deadlineAt);
+  if (timeoutMs === undefined) return;
+  try {
+    if (needsStoredDecisionFields(audit)) {
+      const [stored] = await runRedisPipeline([storedDecisionFieldsCommand(audit)], false, timeoutMs);
+      // A failed read leaves the day unread, so the next build asks again.
+      if (stored && !stored.error && Array.isArray(stored.result)) rememberStoredDecisionFields(audit, stored.result);
+    }
+    const writeTimeoutMs = redisTimeoutForDeadline(deadlineAt);
+    if (writeTimeoutMs === undefined) return;
+    const fields = unsentDecisionFields(audit);
+    const replies = await runRedisPipeline(decisionAuditCommands(audit, fields), false, writeTimeoutMs);
+    // Without Redis's confirmation the next build sends the fields again.
+    if (decisionFieldsWritten(replies, fields)) markDecisionFieldsSent(audit, fields);
+  } catch (err) {
+    // The audit is a record of the build. It must never fail the build.
+    // Message only: the error itself goes to Sentry below.
+    console.warn('[digest] decision audit write failed:', err instanceof Error ? err.message : String(err));
+    captureSilentError(err, {
+      tags: { operation: 'decision-audit-write' },
+      fingerprint: ['decision-audit-write', err instanceof Error ? err.name : 'non-error'],
+    });
+  }
+}
+
 async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, deadlineAt: number): Promise<void> {
   const counts = pendingLabelCounts.get(response);
   if (!counts) return;
@@ -5347,6 +5547,11 @@ async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, dead
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
   capCategory,
+  observeDecisions,
+  rememberDecisionAudit: (response: ListFeedDigestResponse, audit: DecisionAudit): void => {
+    pendingDecisionAudits.set(response, audit);
+  },
+  resetDecisionAudit: decisionAuditTesting.resetSent,
   withRefreshSlot,
   withDigestBuild,
   FEED_REFRESH_CONCURRENCY,
@@ -5430,6 +5635,7 @@ export const __testing__ = {
   shouldPruneAccumulator,
   writeStoryTracking,
   recordServedHeadlines,
+  recordUnservedHeadlines,
   storyLabelChanges,
   MAX_REDIS_PIPELINE_COMMANDS,
   MAX_DESCRIPTION_LEN,

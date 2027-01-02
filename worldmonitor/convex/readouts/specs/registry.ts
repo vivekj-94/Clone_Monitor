@@ -8,8 +8,10 @@ import { alertPreclassifierLossSpec } from "./alertPreclassifierLoss";
 import { alertQualitySpec } from "./alertQuality";
 import { checkoutAvailabilitySpec } from "./checkoutAvailability";
 import { criticalPageShadowSpec } from "./criticalPageShadow";
+import { headlineDecisionsSpec } from "./headlineDecisions";
 import { lifecycleExperimentSpec } from "./lifecycleExperiment";
 import { liveNewsBloombergHlsSpec } from "./liveNewsBloombergHls";
+import { liveVideoSourcesSpec } from "./liveVideoSources";
 import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
 import { mcpHostHealthSpec } from "./mcpHostHealth";
 import { proCheckoutChooserSpec } from "./proCheckoutChooser";
@@ -18,6 +20,7 @@ import { seoAnswerPagesSpec } from "./seoAnswerPages";
 import { signUpEscapeSpec } from "./signUpEscape";
 import { signupToTrialRateSpec } from "./signupToTrialRate";
 import { wmAnalystAdoptionSpec } from "./wmAnalystAdoption";
+import { xPostsSpec } from "./xPosts";
 
 /**
  * Validates a spec registry list: rejects duplicate IDs, empty IDs, and
@@ -63,6 +66,9 @@ export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegis
   mcpHostHealthSpec,
   rssCountryCompressionSpec,
   criticalPageShadowSpec,
+  headlineDecisionsSpec,
+  xPostsSpec,
+  liveVideoSourcesSpec,
 ]);
 
 export const REGISTERED_SPEC_IDS: ReadonlySet<string> = new Set(READOUT_SPECS.map((s) => s.id));

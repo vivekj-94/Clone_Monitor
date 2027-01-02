@@ -133,6 +133,7 @@ describe('live video catalog', () => {
     'cbc-news': 'UCuFFtHWoLl5fauMMD5Ww2jA',
     'cnn-turk': 'UCV6zcRug6Hqp1UX_FdyUeBg',
     'cnn-brasil': 'UCvdwhh_fDyWccR42-rReZLw',
+    'jovem-pan': 'UCP391YRAjSOdM_bwievgaZA',
     'noticias-caracol': 'UC2Xq2PK-got3Rtz9ZJ32hLQ',
     t13: 'UCsRnhjcUCR78Q3Ud6OXCTNg',
     'abp-news': 'UCRWFSbif-RFENbBrSiez1DA',
@@ -141,7 +142,7 @@ describe('live video catalog', () => {
   };
   // Rotating ids whose channel's featured live was not the news stream when checked (2026-09-24), and channels whose
   // featured live is another stream (#8574): they keep a pinned id and list no channel.
-  const PINNED_NOT_CHANNEL = ['milenio', 'cti-news', 'wion', 'ann-news', 'ntv-news', 'tbs-news'];
+  const PINNED_NOT_CHANNEL = ['milenio', 'cti-news', 'wion', 'ann-news', 'ntv-news', 'tbs-news', 'gb-news'];
 
   it('lists only the verified channel for broadcasters that restart their stream', () => {
     const news = LIVE_NEWS_SOURCES as Record<string, readonly string[]>;

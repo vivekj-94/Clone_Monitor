@@ -36,39 +36,49 @@
 
 export const WEBCAM_SOURCES = {
   jerusalem: ['https://www.youtube.com/watch?v=zp6LNSoq000'],
-  'middle-east': ['https://www.youtube.com/watch?v=AkqGOcpDvZU'],
-  'tel-aviv': [],
-  // The broadcaster's own channel stream; ju3cuAIc1i4 began failing with player error 150 (#8284).
-  mecca: ['https://www.youtube.com/watch?v=eC4LfEVxvKg'],
-  istanbul: ['https://www.youtube.com/watch?v=bbVe5h7X3uw'],
-  medina: ['https://www.youtube.com/watch?v=naaOMgZbIHQ'],
+  // Rotating multi-camera walls: Israel, Iran and the Gulf.
+  'middle-east': ['https://www.youtube.com/watch?v=fn_ZWTr0Tb8', 'https://www.youtube.com/watch?v=gmgk8oJnhPM'],
+  // News-agency skyline views opened for the Iran strikes (AP, then CGTN Europe). Both end with the event.
+  'tel-aviv': ['https://www.youtube.com/watch?v=4IZh8OGschg', 'https://www.youtube.com/watch?v=yh9XVWUogXU'],
+  // Also an event view (CGTN Europe).
+  haifa: ['https://www.youtube.com/watch?v=bmAueWNYviA'],
+  mecca: ['https://www.youtube.com/watch?v=IsJTAdC3-Jw'],
+  istanbul: ['https://www.youtube.com/watch?v=FG8aj5k4WFw'],
+  medina: ['https://www.youtube.com/watch?v=lsOqkXH9reI'],
   // MTV Lebanon News' channel embed (youtube.com/channel/UC9_XmAwE5szLHF76FjMylaw) returned player
   // error 150 on 2026-09-15; paste it back once the checker reports it live.
   'beirut-mtv': [],
   // Rotates through Kyiv, Odesa, Kharkiv, Kramatorsk, Sloviansk, Donetsk and Dnipro.
   kyiv: ['https://www.youtube.com/watch?v=e2gC37ILQmk'],
-  paris: ['https://www.youtube.com/watch?v=-xzg3wujOVM'],
+  paris: ['https://www.youtube.com/watch?v=QI-PPEW2Bgc'],
+  warsaw: ['https://www.youtube.com/watch?v=u8r_beXDilc'],
+  gdansk: ['https://www.youtube.com/watch?v=KXvMfNLywOA'],
+  tallinn: ['https://www.youtube.com/watch?v=on3sNtiSxnw'],
   'st-petersburg': ['https://www.youtube.com/watch?v=CjtIYbmVfck'],
   london: ['https://www.youtube.com/watch?v=zMCea32gpmg'],
-  washington: ['https://www.youtube.com/watch?v=oDCAAfOSqvA'],
-  'new-york': ['https://www.youtube.com/watch?v=JQ_jwk_7OVE', 'https://www.youtube.com/watch?v=VGnFLdQW39A'],
+  washington: ['https://www.youtube.com/watch?v=mG2gAWY_Guw', 'https://www.youtube.com/watch?v=5p_KGD4fJZs'],
+  'new-york': ['https://www.youtube.com/watch?v=VGnFLdQW39A', 'https://www.youtube.com/watch?v=KHy_n-EMWY8'],
   'los-angeles': ['https://www.youtube.com/watch?v=EO_1LWqsCNE'],
+  'mexico-city': ['https://www.youtube.com/watch?v=5eOLF4-HZqE'],
+  'buenos-aires': ['https://www.youtube.com/watch?v=Z9OskLiTYMs'],
   // No official city or port cam exists, so these are established webcam operators: ZeroEight on South
-  // Beach, World Live Cams on Sunny Isles, Ryan Rea on PortMiami. nPGlLfGX6SA failed with player error 150
-  // (2026-09-23, #8545).
+  // Beach, World Live Cams on Sunny Isles, PTZtv on PortMiami.
   miami: [
-    'https://www.youtube.com/watch?v=WT69M210Z18',
-    'https://www.youtube.com/watch?v=bi7B4EmyHHs',
-    'https://www.youtube.com/watch?v=4fzzp0XVPoA',
+    'https://www.youtube.com/watch?v=PuSv7h9YInA',
+    'https://www.youtube.com/watch?v=S6-nUA639zE',
+    'https://www.youtube.com/watch?v=euSfM2ZIFIs',
   ],
   taipei: ['https://www.youtube.com/watch?v=z_fY1pj1VBw'],
-  shanghai: ['https://www.youtube.com/watch?v=Z-g8M1QGKbg'],
+  // The city tourism bureau's own camera on Lotus Pond.
+  kaohsiung: ['https://www.youtube.com/watch?v=BnPoNatG-HE'],
+  'hong-kong': ['https://www.youtube.com/watch?v=9XTwQdsWyZY'],
+  shanghai: ['https://www.youtube.com/watch?v=8614vtUD79E'],
   tokyo: ['https://www.youtube.com/watch?v=_k-5U7IeK8g'],
   seoul: ['https://www.youtube.com/watch?v=vk5BHoDxXf0'],
   sydney: ['https://www.youtube.com/watch?v=5uZa3-RMFos'],
-  'iss-earth': ['https://www.youtube.com/watch?v=M3HKLzjvKPc'],
-  // NASA's official "Live High-Definition Views from the International Space Station".
-  'nasa-live': ['https://www.youtube.com/watch?v=awQzjn72bI0'],
+  'iss-earth': ['https://www.youtube.com/watch?v=-7rurBIgjgw'],
+  // NASA's official "Live High-Definition Views from the International Space Station"; iss-earth is NASA's other ISS stream.
+  'nasa-live': ['https://www.youtube.com/watch?v=1NnJYU17ulc'],
   // NASASpaceflight's Starbase Live, then its Space Coast Live. Dream Trips' ISS stream
   // (0FBiyFpV__g) was requested but does not allow embedding (player error 150, 2026-09-15).
   'space-x': ['https://www.youtube.com/watch?v=mhJRzQsLZGg', 'https://www.youtube.com/watch?v=Jm8wRjD3xVA'],
@@ -135,7 +145,7 @@ export const LIVE_NEWS_SOURCES = {
     'https://nmxlive.akamaized.net/hls/live/529965/Live_1/index.m3u8',
     'https://www.youtube.com/watch?v=RNNFrG4KbH0',
   ],
-  // abc-news, nbc-news, ctv-news and reuters-tv: their HLS hosts no longer resolve (2026-09-14).
+  // abc-news, nbc-news and ctv-news: their HLS hosts no longer resolve (2026-09-14).
   // ABC News Live and NBC News NOW play through their channel embeds (2026-09-24, #8545).
   'abc-news': ['https://www.youtube.com/channel/UCBi2mrWuNuyYy4gbM6fU18Q'],
   'cbs-news': ['https://cbsn-us.cbsnstream.cbsnews.com/out/v1/55a8648e8f134e82a470f83d562deeca/master.m3u8'],
@@ -145,19 +155,22 @@ export const LIVE_NEWS_SOURCES = {
   'cbc-news': ['https://www.youtube.com/channel/UCuFFtHWoLl5fauMMD5Ww2jA'],
   // CTV News streams only in authenticated Canadian apps (2026-09-23, #8545).
   'ctv-news': [],
-  // No 24/7 live Reuters publishes itself; the old wurl FAST hosts no longer resolve (2026-09-23, #8545).
-  'reuters-tv': [],
+  // Reuters' 24/7 channel as distributed to Xumo, a US streaming service, found in a public stream list. Reuters
+  // does not publish it for other sites, so it may be withdrawn: the owner accepted that and will review it
+  // (2027-01-02, #8545).
+  'reuters-tv': ['https://amg00453-reuters-amg00453c1-xumo-us-2073.playouts.now.amagi.tv/reuters-reuters-hls/playlist.m3u8'],
   // UK-only: 403 outside the UK.
   'bbc-news': ['https://vs-hls-push-uk.live.fastly.md.bbci.co.uk/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/iptv_hd_abr_v1.m3u8'],
-  'gb-news': ['https://live-gbnews.simplestreamcdn.com/live5/gbnews/bitrate1.isml/manifest.m3u8'],
-  // Its HLS host no longer resolves (2026-09-14), and The Guardian has no 24/7 live channel
-  // (2026-09-23, #8545).
-  'the-guardian': [],
+  // Its HLS sends no CORS header, so browsers cannot play it. The channel is not listed: its featured live is the
+  // running show, which ends, not this 24/7 stream (2027-01-02, #8545).
+  'gb-news': ['https://www.youtube.com/watch?v=EDbWwVR7i9Q'],
   // The same English stream as france24, for people who add it by this name.
   'france24-en': ['https://www.youtube.com/watch?v=HvZt-nh9sGg'],
   rtve: ['https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8'],
   phoenix: ['https://zdf-hls-19.akamaized.net/hls/live/2016502/de/veryhigh/master.m3u8'],
-  rtp3: ['https://streaming-live.rtp.pt/livetvhlsDVR/rtpnHDdvr.smil/playlist.m3u8?DVR='],
+  // RTP's HLS (streaming-live.rtp.pt) answers requests from other websites with an empty 204, so it cannot play
+  // here in any country (2027-01-02, #8545).
+  rtp3: [],
   'trt-haber': [
     'https://tv-trthaber.medya.trt.com.tr/master.m3u8',
     'https://www.youtube.com/channel/UCBgTP2LOFVPmq15W-RH-WXA',
@@ -166,17 +179,18 @@ export const LIVE_NEWS_SOURCES = {
   // The official HLS is referer- or token-gated (403). CNN TÜRK restarts and retitles its "CANLI HABER" live,
   // so only the channel is listed (its embed fails with player error 150; the audit resolves the live video).
   'cnn-turk': ['https://www.youtube.com/channel/UCV6zcRug6Hqp1UX_FdyUeBg'],
-  // Only scheduled shows, no 24/7 live (2026-09-23, #8545).
-  'tv-rain': [],
+  // The stream its own live page (tvrain.tv/live) plays; its YouTube channel has only scheduled shows (2027-01-02, #8545).
+  'tv-rain': ['https://wl.tvrain.tv/transcode/ngrp:ses_all/playlist.m3u8'],
   rt: ['https://rt-glb.rttv.com/dvr/rtnews/playlist.m3u8'],
   'tvp-info': ['https://www.youtube.com/watch?v=3jKb-uThfrg'],
   'telewizja-republika': ['https://www.youtube.com/watch?v=dzntyCTgJMQ'],
   // CNN Brasil runs each show as its own dated live video, so only the channel is listed; its embed fails with
   // player error 150, and the audit resolves the running show (2026-09-24, #8545).
   'cnn-brasil': ['https://www.youtube.com/channel/UCvdwhh_fDyWccR42-rReZLw'],
-  // The channel's running live (eTz4XgOQaAE) is a street camera on Avenida Paulista, not the news channel;
-  // its news shows are scheduled dated videos (2026-09-24, #8545).
-  'jovem-pan': [],
+  // Each news show is its own dated live video and the channel embed fails with player error 150, so it plays only
+  // through the 6-hourly refresh: after a show ends, nothing plays until the next run. When a run finds only the
+  // Avenida Paulista street camera (eTz4XgOQaAE) live, that plays. The owner accepted gaps (2027-01-02, #8545).
+  'jovem-pan': ['https://www.youtube.com/channel/UCP391YRAjSOdM_bwievgaZA'],
   // The ottera.tv entry returned HTTP 400 (2026-09-23, #8545).
   'record-news': ['https://www.youtube.com/channel/UCuiLR4p6wQ3xLEm15pEn1Xw'],
   // No reachable live found (2026-09-23, #8545).
@@ -194,17 +208,20 @@ export const LIVE_NEWS_SOURCES = {
   t13: ['https://www.youtube.com/channel/UCsRnhjcUCR78Q3Ud6OXCTNg'],
   'dw-espanol': ['https://dwamdstream104.akamaized.net/hls/live/2015530/dwstream104/stream04/streamPlaylist.m3u8'],
   'rt-espanol': ['https://rt-esp.rttv.com/dvr/rtesp/playlist.m3u8'],
-  // news.cgtn.com no longer resolves (2026-09-23, #8545).
-  'cgtn-espanol': ['https://www.youtube.com/channel/UCd94YCD7yp6d-YZSRYWyeFA'],
+  'telesur-english': [
+    'https://www.youtube.com/watch?v=bp3Rg7kkBKw',
+    'https://www.youtube.com/channel/UCmuTmpLY35O3csvhyA6vrkg',
+  ],
+  // Its YouTube channel (UCd94YCD7yp6d-YZSRYWyeFA) is not live, so only CGTN's own HLS is listed (2027-01-02, #8545).
+  'cgtn-espanol': ['https://espanol-liveali.cgtn.com/hls/LSveOGBaBw41Ea7ukkVAUdKQ220802LSTexu6xAuFH8VZNBLE1ZNEa220802cd/playlist.m3u8'],
   // tbs-news, ann-news and ntv-news: each broadcaster's 24h live video. ANN's and NTV's channel embeds
   // resolve to other lives (a press-conference replay, an airport cam) (2026-09-24, #8545).
   'tbs-news': ['https://www.youtube.com/watch?v=Anr15FA9OCI'],
   'ann-news': ['https://www.youtube.com/watch?v=coYw-eVU0Ks'],
   'ntv-news': ['https://www.youtube.com/watch?v=t9kwjZBLI-A'],
-  // Fragile: the channel embed fails with player error 150, and CTi runs each news block as its own dated
-  // live video, so this one ends within hours (2026-09-24, #8545). The channel is not listed: its /live page
-  // featured the next scheduled block (upcoming) while this one played.
-  'cti-news': ['https://www.youtube.com/watch?v=-YExqG4Llcw'],
+  // CTi's uninterrupted 24-hour stream. The channel is not listed: its featured live is a dated news block that ends
+  // within hours (2027-01-02, #8545).
+  'cti-news': ['https://www.youtube.com/watch?v=vr3XyVCR4T0'],
   // The channel embed fails with player error 150; its id changes when WION restarts the stream. The channel
   // is not listed: its featured live was an event stream, not the 24/7 news (2026-09-24, #8545).
   wion: ['https://www.youtube.com/watch?v=X-7LAkvfA5s'],
@@ -215,7 +232,10 @@ export const LIVE_NEWS_SOURCES = {
     'https://english-livebkali.cgtn.com/live/encgtn.m3u8',
     'https://www.youtube.com/watch?v=0i7n3r01L2U',
   ],
-  'cna-asia': ['https://www.youtube.com/watch?v=XWq5kBlakcQ'],
+  'cna-asia': [
+    'https://www.youtube.com/watch?v=-PWMxjBgr0k',
+    'https://www.youtube.com/channel/UC83jt4dlz1Gjl58fzQrrKZg',
+  ],
   // nhk-world and abp-news: their HLS hosts no longer resolve (2026-09-14). NHK's HLS is now on
   // nhkworld.jp (2026-09-24, #8545).
   'nhk-world': [
@@ -237,6 +257,14 @@ export const LIVE_NEWS_SOURCES = {
   'iran-intl': [
     'https://live.livetvstream.co.uk/LS-63503-4/index.m3u8',
     'https://www.youtube.com/watch?v=5JDxjsAVaGk',
+  ],
+  'bbc-persian': [
+    'https://www.youtube.com/watch?v=bLAJZTSl2_Y',
+    'https://www.youtube.com/channel/UCHZk9MrT3DGWmVqdsj5y0EA',
+  ],
+  'france24-ar': [
+    'https://www.youtube.com/watch?v=93g513Uth98',
+    'https://www.youtube.com/channel/UCdTyuXgmJkG_O8_75eqej-w',
   ],
   // news.cgtn.com no longer resolves (2026-09-23, #8545).
   'cgtn-arabic': ['https://www.youtube.com/channel/UCQmJk0ErE_FiorcLBsDKORA'],
@@ -268,6 +296,10 @@ export const LIVE_NEWS_SOURCES = {
   // Channels restarts its stream under new ids, so only the channel is listed; its embed fails with player
   // error 150, and the audit resolves the live video (2026-09-24, #8545).
   'channels-tv': ['https://www.youtube.com/channel/UCEXGDNclvmg6RW0vipJYsTQ'],
+  'k24-tv': [
+    'https://www.youtube.com/watch?v=3TzBMrigtiM',
+    'https://www.youtube.com/channel/UCt3SE-Mvs3WwP7UW-PiFdqQ',
+  ],
   'ktn-news': ['https://www.youtube.com/channel/UCKVsdeoHExltrWMuK0hOWmg'],
   // No reachable live found (2026-09-23, #8545).
   enca: [],
@@ -297,7 +329,9 @@ export const LIVE_NEWS_SOURCES = {
     'https://www.youtube.com/channel/UCXwDLMDV86ldKoFVc_g8P0g',
   ],
   'tv5monde-info': ['https://ott.tv5monde.com/Content/HLS/Live/channel(info)/index.m3u8'],
-  nrk1: ['https://nrk-nrk1.akamaized.net/21/0/hls/nrk_1/playlist.m3u8'],
+  // NRK's old HLS host (nrk-nrk1.akamaized.net) rejects every path with HTTP 400, and NRK gives no stream address
+  // outside Norway to replace it (2027-01-02, #8545).
+  nrk1: [],
   'abc-news-au': [
     'https://abc-iview-mediapackagestreams-2.akamaized.net/out/v1/6e1cc6d25ec0480ea099a5399d73bc4b/index.m3u8',
     'https://www.youtube.com/watch?v=vOTiJkg1voo',

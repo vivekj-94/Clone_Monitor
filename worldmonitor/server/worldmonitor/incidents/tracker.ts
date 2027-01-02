@@ -2,6 +2,7 @@ import { haversineKm } from '../../../shared/geo-distance.js';
 import {
   classifyReport,
   computeCorroboration,
+  incidentHeadlineKey,
   normalizeIncidentText,
   withoutNegatedAssaults,
 } from './classify';
@@ -32,6 +33,7 @@ import {
 } from './schema';
 
 const MATCH_TIME_WINDOW_MS = 18 * 60 * 60 * 1000;
+const US_LOCAL_MATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
 const AUTHORITY_RANK: Record<SourceAuthority, number> = {
   official: 5, wire: 4, major_media: 3, local_media: 2, unknown: 1, aggregator_signal: 0,
 };
@@ -102,8 +104,12 @@ function canonicalPlaceKey(location: IncidentLocation): string {
     case 'point':
     case 'locality':
       return `${location.countryCode}:${location.adminCodes.inseeCode ?? location.adminCodes.nuts3 ?? normalizeIncidentText(location.label)}`;
-    case 'region':
-      return `${location.countryCode}:region:${location.adminCodes.nuts2 ?? normalizeIncidentText(location.label)}`;
+    case 'region': {
+      const statePrefix = location.countryCode === 'US' && location.adminCodes.admin1
+        ? `${normalizeIncidentText(location.adminCodes.admin1)}:`
+        : '';
+      return `${location.countryCode}:region:${statePrefix}${location.adminCodes.nuts2 ?? normalizeIncidentText(location.label)}`;
+    }
     case 'multi_area':
       return `multi:${location.areas
         .map((a) => `${a.countryCode}:${normalizeIncidentText(a.name)}`)
@@ -117,7 +123,7 @@ function canonicalPlaceKey(location: IncidentLocation): string {
 function effectiveEventTime(report: RawIncidentReport): number {
   return typeof report.occurredAt === 'number' && Number.isFinite(report.occurredAt)
     ? report.occurredAt
-    : evidenceTime(report);
+    : matchTime(report);
 }
 
 function computeBaseSeed(
@@ -224,16 +230,30 @@ function evidenceTime(report: Pick<RawIncidentReport, 'publishedAt' | 'ingestedA
   return Math.min(report.publishedAt, report.ingestedAt ?? report.publishedAt);
 }
 
+const MAX_FIRST_PUBLISHED_SHIFT_MS = 36 * 60 * 60 * 1000;
+
+// Editorial RSS pubDate refreshes carry firstPublishedAt so updated articles stay within
+// their original corroboration window without shifting retention or lifecycle chronology.
+function matchTime(report: Pick<RawIncidentReport, 'publishedAt' | 'ingestedAt' | 'firstPublishedAt'>): number {
+  const base = evidenceTime(report);
+  return typeof report.firstPublishedAt === 'number'
+    && Number.isFinite(report.firstPublishedAt)
+    && report.firstPublishedAt < base
+    && base - report.firstPublishedAt <= MAX_FIRST_PUBLISHED_SHIFT_MS
+    ? report.firstPublishedAt
+    : base;
+}
+
 function computeIncidentMatchTime(inc: IncidentRecord): number {
   if (inc.timestamps.occurredAt !== null) return inc.timestamps.occurredAt;
   const first = inc.sources[0];
   if (!first) return inc.timestamps.firstSeenAt;
   let bestRank = AUTHORITY_RANK[first.authority];
-  let bestTime = evidenceTime(first);
+  let bestTime = matchTime(first);
   for (let i = 1; i < inc.sources.length; i++) {
     const source = inc.sources[i]!;
     const rank = AUTHORITY_RANK[source.authority];
-    const t = evidenceTime(source);
+    const t = matchTime(source);
     if (rank > bestRank || (rank === bestRank && t < bestTime)) {
       bestRank = rank;
       bestTime = t;
@@ -365,6 +385,634 @@ function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, locatio
   return mentions(a, b) || mentions(b, a);
 }
 
+const FR_CROSS_CLASS_PAIRS: Readonly<Partial<Record<IncidentClass, readonly IncidentClass[]>>> = {
+  hazard_weather: ['transport_disruption'],
+  transport_disruption: ['hazard_weather'],
+  civil_unrest: ['industrial_accident', 'security_threat'],
+  industrial_accident: ['civil_unrest'],
+  security_threat: ['civil_unrest'],
+};
+
+const FR_ORDINAL_EVENT_RE =
+  /\b(deuxieme|2e|2eme|seconde?|troisieme|3e|3eme|quatrieme|4e|4eme|autre)\s+(?:fusillade|incendie|accident|agression|attaque|explosion|braquage|drame)\b/;
+
+function frEventOrdinal(text: string): string | null {
+  const raw = text.match(FR_ORDINAL_EVENT_RE)?.[1];
+  if (!raw) return null;
+  if (raw === 'deuxieme' || raw === '2e' || raw === '2eme' || raw === 'second' || raw === 'seconde') return '2';
+  if (raw === 'troisieme' || raw === '3e' || raw === '3eme') return '3';
+  if (raw === 'quatrieme' || raw === '4e' || raw === '4eme') return '4';
+  return raw;
+}
+
+function frDistrictNumbers(text: string): Set<number> {
+  const found = new Set<number>();
+  for (const m of text.matchAll(/\b(\d{1,2}|[ivx]{1,5})(?:er|e|eme) arrondissement\b/g)) {
+    const raw = m[1];
+    if (!raw) continue;
+    const n = Number(raw) || ROMAN_DISTRICTS.indexOf(raw) + 1;
+    if (n > 0 && n <= ROMAN_DISTRICTS.length) found.add(n);
+  }
+  return found;
+}
+
+const frTokens = (text: string): string[] =>
+  (text.match(/[a-z]{4,}/g) ?? [])
+    .map(word => (word.length >= 5 ? word.replace(/(?:ne|e+)?s?$/, '') : word));
+
+const FR_VENUE_TYPE_PATTERNS: ReadonlyArray<readonly [string, string]> = [
+  ['school', 'groupe\\s+scolaire|ecoles?(?:\\s+(?:maternelles?|primaires?|elementaires?|privees?|publiques?))*|colleges?(?:\\s+(?:prives?|publics?))?|lycees?(?:\\s+(?:professionnels?|techniques?|polyvalents?|prives?|publics?|internationaux?))?|universites?|facultes?'],
+  ['church', 'cathedrales?|basiliques?|eglises?|mosquees?|synagogues?'],
+  ['mall', 'centres?\\s+commercia(?:l|ux)|galeries?\\s+commerciales?|supermarches?|hypermarches?'],
+  ['hospital', 'hopita(?:l|ux)(?:\\s+(?:psychiatriques?|universitaires?))?|cliniques?'],
+  ['station', 'gares?(?:\\s+(?:sncf|tgv|rer|routieres?))?|stations?(?:\\s+de\\s+(?:metro|tramway|rer))?'],
+  ['park', 'parcs?(?:\\s+(?:naturels?|municipaux?))?|jardins?'],
+  ['stadium', 'stades?|gymnases?'],
+  ['prison', 'maisons?\\s+d[\'’]arret|centres?\\s+penitentiaires?|prisons?'],
+  ['hotel', 'hotels?'],
+  ['district', 'cites?'],
+];
+
+// Match venue descriptors case-insensitively, then capture the capitalized proper name case-sensitively.
+const FR_VENUE_PREFIX_RE = new RegExp(
+  `(?<!\\p{L})(?:${FR_VENUE_TYPE_PATTERNS.map(([kind, pat]) => `(?<${kind}>${pat})`).join('|')})\\s+(?:d['’]|de\\s+la\\s+|du\\s+|des\\s+|de\\s+)?`,
+  'giu',
+);
+
+const FR_VENUE_PROPER_NAME_RE =
+  /^([\p{Lu}][\p{L}\p{M}'’-]*(?:(?:\s+(?:de\s+la|de|du|des|d['’]|la|le|les))?\s+[\p{Lu}][\p{L}\p{M}'’-]*){0,4})/u;
+
+const FR_TRANSFER_DESTINATION_PREFIX_RE =
+  /\b(?:evacuee?s?|transportee?s?|transferee?s?|conduite?s?|admise?s?|hospitalisee?s?|relogee?s?|accueillie?s?)\s+(?:a|au|aux|vers|dans)\s+(?:l['’]|la\s+|le\s+|un\s+|une\s+)?$/i;
+
+const FR_VENUE_TRAILING_PREP_RE = /^(?:a|au|aux|en|dans|sur|pres|vers|pour|par|avec|sans|apres|avant|suite|pendant|lors|de|du|des|d|la|le|les)$/;
+
+function frNamedVenues(rawTitle: string, location: IncidentLocation): Map<string, Set<string>> {
+  const { admin1 = '', admin2 = '' } =
+    location.precision === 'locality' || location.precision === 'region' ? location.adminCodes : {};
+  const placeLabels = [location.label, admin1, admin2]
+    .filter(Boolean)
+    .map(s => normalizeIncidentText(s).replace(/[^a-z0-9]+/g, ' ').trim())
+    .filter(Boolean);
+  const placeSet = new Set(placeLabels);
+  // Fold accents while preserving uppercase initials so capitalized proper names stay detectable.
+  const foldedTitle = rawTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const venues = new Map<string, Set<string>>();
+  for (const m of foldedTitle.matchAll(FR_VENUE_PREFIX_RE)) {
+    const groups = m.groups;
+    const matchIndex = m.index ?? 0;
+    if (!groups) continue;
+    // A transfer or sheltering destination ("évacués vers l'hôpital Necker") is not a conflicting event site.
+    if (FR_TRANSFER_DESTINATION_PREFIX_RE.test(foldedTitle.slice(Math.max(0, matchIndex - 60), matchIndex))) continue;
+    let kind = '';
+    for (const [k] of FR_VENUE_TYPE_PATTERNS) {
+      if (groups[k]) { kind = k; break; }
+    }
+    if (!kind) continue;
+    const tail = foldedTitle.slice(matchIndex + m[0].length);
+    const rawName = tail.match(FR_VENUE_PROPER_NAME_RE)?.[1];
+    if (!rawName) continue;
+    const nameTokens = normalizeIncidentText(rawName)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    let normName = nameTokens.join(' ');
+    for (const place of placeLabels) {
+      if (normName.endsWith(` ${place}`)) {
+        normName = normName.slice(0, -place.length - 1).trim();
+      }
+    }
+    const trimmedTokens = normName.split(/\s+/).filter(Boolean);
+    while (trimmedTokens.length > 0 && FR_VENUE_TRAILING_PREP_RE.test(trimmedTokens[trimmedTokens.length - 1]!)) {
+      trimmedTokens.pop();
+    }
+    normName = trimmedTokens.join(' ');
+    if (!normName || normName.length < 3 || placeSet.has(normName)) continue;
+    if (trimmedTokens.every(t => GENERIC_FR_EVENT_WORDS.has(t))) continue;
+    let names = venues.get(kind);
+    if (!names) {
+      names = new Set<string>();
+      venues.set(kind, names);
+    }
+    names.add(normName);
+  }
+  return venues;
+}
+
+function frVenuesConflict(a: Map<string, Set<string>>, b: Map<string, Set<string>>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  let anyShared = false;
+  for (const [kind, aNames] of a) {
+    const bNames = b.get(kind);
+    if (!bNames) continue;
+    if (![...aNames].some(n => bNames.has(n))) return true;
+    anyShared = true;
+  }
+  return !anyShared;
+}
+
+// Generic French news, seasonal, weather, event-type, transport-mode, and venue-category boilerplate.
+// Two same-commune reports sharing only these words must not merge.
+const GENERIC_FR_EVENT_WORDS = new Set([
+  ...GENERIC_ASSAULT_WORDS,
+  ...frTokens(`
+    deux trois quatre cinq six sept huit neuf dix
+    pour dans avec sans sous vers chez entre contre apres avant depuis pendant durant lors alors selon dont mais
+    plus tres tout toute tous toutes aussi encore toujours plusieurs quelques autre autres meme memes bien
+    fait faits faire etre etait etaient avait avaient sont avoir peut peuvent doit doivent veut
+    nouvel nouvelle nouvelles nouveau nouveaux reveillon sylvestre saint noel fete annee hiver printemps automne
+    tempete eric meteo vigilance orange rouge jaune alerte vent vents pluie pluies rafale rafales neige verglas
+    orage orages grele eaux submersion inondation inondations crue crues avalanche avalanches eboulement seisme effondrement
+    important importante importants importantes mobilise mobilisee mobilises mobilisees mobilisation
+    domicile domiciles caves eleve eleves intoxication intoxications
+    route routes autoroute chaussee voie voies sens direction circulation trafic ligne lignes reseau service services
+    perturbe perturbee perturbes perturbees perturbation perturbations interrompu interrompue interrompus interrompues
+    bloque bloquee bloques bloquees annule annulee annules annulees supprime supprimee supprimes supprimees
+    ralenti ralentie ralentis ralenties circule circulent panne pannes retard retards ferroviaire ferree
+    ferme fermee fermes fermees fermeture fermees ouvert ouverte ouverts ouvertes
+    secours pompier pompiers sapeur sapeurs policier policiers gendarme gendarmes mairie maire prefecture procureur
+    enquete garde interpelle interpellee interpelles interpellees arrete arretee arretes arretees
+    homme femme personne personnes victime victimes suspect suspects auteur auteurs jeune jeunes enfant enfants
+    adolescent adolescents adolescente adolescentes mineur mineurs mineure mineures etudiant etudiants
+    habitant habitants habitante habitantes riverain riverains riveraine riveraines
+    conducteur conducteurs conductrice automobiliste automobilistes passager passagers voyageur voyageurs
+    client clients usager usagers pieton pietons cycliste cyclistes motard motards
+    mort morts morte mortes mortel mortelle decede decedee decedes decedees deces tuee tues meurt
+    blesse blessee blesses blessees blessures grave graves grievement leger legerement urgence urgences absolue
+    hopital hospitalise hospitalisee hospitalises hospitalisees secouru secourue secourus secourues
+    sauve sauvee sauves sauvees evacue evacuee evacues evacuees evacuation evacuations
+    transporte transportee transportes transportees
+    accident accidents collision carambolage deraillement percute percutee percutes renverse renversee renverses
+    ecrase ecrasee ecrases ecraser sortie
+    incendie incendies incendiee incendier flamme flammes fumee fumees brasier
+    explosion explosions explose explosent exploser explosee deflagration
+    cyberattaque cyberattaques piratage hacker hackers rancongiciel ransomware
+    fuite toxique monoxyde carbone produit produits chimique chimiques
+    assassinat homicide meurtre abattu abattue abattus decouverte
+    affrontement affrontements emeute emeutes caillasse lacrymogene debordement debordements
+    fusillade fusillades braquage braquages attentat attentats attaque attaques otage otages
+    bombe bombes colis couteau couteaux arme armes blanche balle balles tirs coup coups drame tragedie
+    immeuble maison appartement logement batiment entrepot garage hangar local locaux
+    ecole ecoles maternelle maternelles college colleges lycee lycees primaire primaires elementaire elementaires
+    universite universites commercial commerciaux magasin magasins supermarche supermarches commerce commerces
+    restaurant restaurants hotel hotels clinique cliniques parking parkings station stations gare gares
+    cite cites parc parcs jardin jardins
+    vehicule vehicules voiture voitures moto camion poids lourd train trains sncf metro metros tram tramway tramways
+    autocar autocars navette navettes avion avions ferry
+    sait bilan direct replay point cours lieu suite cause origine raison niveau cote pres proche loin nord ouest
+    grand grande grands petit petite petits premier premiere dernier derniere france francais francaise
+    region regions departement departements commune ville quartier secteur zone avenue boulevard place
+    matin matinee midi soir soiree nuit jour journee hier aujourd semaine mois heure heures minute minutes
+    lundi mardi mercredi jeudi vendredi samedi dimanche
+    janvier fevrier mars avril juin juillet aout septembre octobre novembre decembre
+    video videos photo photos info infos temoignage edito
+    rien aucun aucune jamais ainsi notamment egalement environ moins beaucoup
+    pris prend prennent retrouve retrouvee retrouves retrouvees decouvert decouverte decouverts decouvertes
+    laisse laissent provoque provoquent chute tombe tombee tombes tombees coupe coupee coupes coupees
+    endommage endommages endommagee detruit detruite detruits ravage ravagee ravages
+    touche touchee touches touchent vise visee visent frappes frappe ouvre ouvrent
+    ceux celle celles cela ceci cette leur leurs elles nous vous
+    entrepris mise place places placee placees
+  `),
+]);
+
+type FrEventKind = 'fire' | 'explosion' | 'crash' | 'weather' | 'rail' | 'cyber' | 'hazmat' | 'homicide' | 'fatality' | 'evacuation' | 'unrest';
+type FrPrimaryCause = 'fire' | 'explosion' | 'crash' | 'weather' | 'rail' | 'cyber' | 'hazmat' | 'unrest' | 'weapon';
+
+function frEventKinds(text: string): Set<FrEventKind> {
+  const kinds = new Set<FrEventKind>();
+  if (/\b(?:incendiee?s?|incendier|prend(?:re)? feu|pris feu|en flammes?|flammes?|brasier|calcinee?s?|brulee?s?|feux? de joie)\b/.test(text)) {
+    kinds.add('fire');
+  }
+  if (/\b(?:explosion|explose(?:nt|r|e)?|deflagration)\b/.test(text)) kinds.add('explosion');
+  if (/\b(?:accident|collision|carambolage|percutee?s?|renversee?s?|deraillement|sortie de route|ecrasee?s?|ecraser)\b/.test(text)) {
+    kinds.add('crash');
+  }
+  if (/\b(?:tempete|orages?|inondations?|crues?|grele|neige|verglas|vents? violents?|rafales?|pluies? intenses?|sous les eaux|submersion|avalanches?|vigilance (?:orange|rouge))\b/.test(text)) {
+    kinds.add('weather');
+  }
+  if (/\b(?:tgv|ter|rer|sncf|trains?|ferroviaire|voie ferree)\b/.test(text)) kinds.add('rail');
+  if (/\b(?:cyberattaque|piratage|hacker|rancongiciel|ransomware)\b/.test(text)) kinds.add('cyber');
+  if (/\b(?:fuite de gaz|gaz toxique|monoxyde de carbone|produits? chimiques?)\b/.test(text)) kinds.add('hazmat');
+  if (/\b(?:tuee?s?|assassinat|homicide|meurtre|abattue?s?|corps (?:retrouve|decouvert|calcine)|decouverte d'un corps)\b/.test(text)) {
+    kinds.add('homicide');
+  }
+  if (/\b(?:morts?|mortel(?:le)?s?|decedee?s?|deces|tuee?s?|meurt)\b/.test(text)) kinds.add('fatality');
+  if (/\b(?:evacuee?s?|evacuation)\b/.test(text)) kinds.add('evacuation');
+  if (/\b(?:affrontements?|emeutes?|caillasse|gaz lacrymogene|debordements?)\b/.test(text)) kinds.add('unrest');
+  return kinds;
+}
+
+const FR_WEAPON_SUBJECTS = new Set(['shooting', 'stabbing', 'bomb', 'robbery', 'hostage', 'terror']);
+
+// Distinct primary causes that may legitimately describe the same incident across outlets.
+const FR_COMPATIBLE_CAUSES: Readonly<Record<FrPrimaryCause, ReadonlySet<FrPrimaryCause>>> = {
+  fire: new Set(['fire', 'explosion', 'unrest']),
+  explosion: new Set(['explosion', 'fire', 'hazmat', 'weapon']),
+  crash: new Set(['crash', 'weather', 'rail']),
+  weather: new Set(['weather', 'crash', 'rail']),
+  rail: new Set(['rail', 'crash', 'weather']),
+  cyber: new Set(['cyber']),
+  hazmat: new Set(['hazmat', 'explosion']),
+  unrest: new Set(['unrest', 'fire', 'weapon']),
+  weapon: new Set(['weapon', 'explosion', 'unrest']),
+};
+
+function frPrimaryCauses(kinds: Set<FrEventKind>, subjects: readonly string[]): Set<FrPrimaryCause> {
+  const causes = new Set<FrPrimaryCause>();
+  for (const k of ['fire', 'explosion', 'crash', 'weather', 'rail', 'cyber', 'hazmat', 'unrest'] as const) {
+    if (kinds.has(k)) causes.add(k);
+  }
+  if (subjects.some(s => FR_WEAPON_SUBJECTS.has(s))) causes.add('weapon');
+  return causes;
+}
+
+function frCausesConflict(a: Set<FrPrimaryCause>, b: Set<FrPrimaryCause>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  for (const ca of a) {
+    const compat = FR_COMPATIBLE_CAUSES[ca];
+    for (const cb of b) {
+      if (compat.has(cb)) return false;
+    }
+  }
+  return true;
+}
+
+function frEventDetails(text: string, location: IncidentLocation): Set<string> {
+  const placeParts = [location.label];
+  if (location.precision === 'locality' || location.precision === 'region') {
+    if (location.adminCodes.admin1) placeParts.push(location.adminCodes.admin1);
+    if (location.adminCodes.admin2) placeParts.push(location.adminCodes.admin2);
+  } else if (location.precision === 'multi_area') {
+    for (const area of location.areas) {
+      placeParts.push(area.name);
+      if (area.adminCodes?.admin1) placeParts.push(area.adminCodes.admin1);
+      if (area.adminCodes?.admin2) placeParts.push(area.adminCodes.admin2);
+    }
+  }
+  const place = new Set(frTokens(normalizeIncidentText(placeParts.join(' '))));
+  const details = new Set(frTokens(text).filter(word => !GENERIC_FR_EVENT_WORDS.has(word) && !place.has(word)));
+  for (const road of text.match(/\b(?:[adn]|rn|rd)\d{1,4}\b/g) ?? []) details.add(road);
+  return details;
+}
+
+function frSharedDistinctiveDetails(a: RawIncidentReport, b: RawIncidentReport, location: IncidentLocation): Set<string> {
+  const shared = new Set<string>();
+  const collect = (from: RawIncidentReport, to: RawIncidentReport) => {
+    const known = frEventDetails(normalizeIncidentText(`${to.title} ${to.summary ?? ''}`), location);
+    for (const word of frEventDetails(normalizeIncidentText(from.title), location)) {
+      if (known.has(word)) shared.add(word);
+    }
+  };
+  collect(a, b);
+  collect(b, a);
+  return shared;
+}
+
+function frEventsConflict(
+  incoming: RawIncidentReport,
+  prior: RawIncidentReport,
+  location: IncidentLocation,
+): boolean {
+  const inTitle = normalizeIncidentText(incoming.title);
+  const prTitle = normalizeIncidentText(prior.title);
+  if (frEventOrdinal(inTitle) !== frEventOrdinal(prTitle)) return true;
+  const inVenues = frNamedVenues(incoming.title, location);
+  const prVenues = frNamedVenues(prior.title, location);
+  if (frVenuesConflict(inVenues, prVenues)) return true;
+  const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
+  const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
+  if (inKinds.has('cyber') !== prKinds.has('cyber')) return true;
+  const inCauses = frPrimaryCauses(inKinds, reportSubjects(inTitle, incoming.summary));
+  const prCauses = frPrimaryCauses(prKinds, reportSubjects(prTitle, prior.summary));
+  return frCausesConflict(inCauses, prCauses);
+}
+
+function frEventsCorroborateByDetails(
+  incoming: RawIncidentReport,
+  prior: RawIncidentReport,
+  location: IncidentLocation,
+): boolean {
+  if (frEventsConflict(incoming, prior, location)) return false;
+  const inTitle = normalizeIncidentText(incoming.title);
+  const prTitle = normalizeIncidentText(prior.title);
+  const inKinds = frEventKinds(`${inTitle} ${normalizeIncidentText(incoming.summary ?? '')}`);
+  const prKinds = frEventKinds(`${prTitle} ${normalizeIncidentText(prior.summary ?? '')}`);
+  const sharedDetails = frSharedDistinctiveDetails(incoming, prior, location);
+  if (sharedDetails.size >= 2) return true;
+  if (sharedDetails.size === 1) {
+    for (const kind of inKinds) {
+      if (prKinds.has(kind)) return true;
+    }
+  }
+  return false;
+}
+
+const US_FATALITY_RE = /(?<!\bnon[- ])\b(?:dead|deadly|died|dies|killed|fatal|fatality|fatalities)\b/;
+const US_NO_FATALITY_RE = /\b(?:(?:no|zero|without)(?: (?:any|reported|known))? (?:fatalities|fatality|deaths)|(?:no one|nobody|none|no (?:people|officers|residents))(?: (?:is|are|was|were|has|have|been|reported))* (?:dead|killed|died)|not (?:fatal|killed|dead))\b/g;
+const US_OFFICER_INVOLVED_RE = /\b(?:officer[- ]involved|police shooting|deputy[- ]involved|trooper[- ]involved|officers? shoot|police shoot|shot by (?:police|officer|officers|deputy|deputies|trooper))\b/;
+const US_NON_FIRE_EVENT_RE = /\b(?:(?:open(?:s|ed|ing)?|return(?:s|ed|ing)?|exchang(?:e|es|ed|ing)|under|cross|cease|rapid|gun)\s+fire|fire\s+(?:crews?|fighters?|dept\.?|department|officials?|chief|marshals?|rescue|ems|paramedics?|stations?|trucks?|engines?|responders?|personnel|units?|district|bureau|captain|spokesperson|battalion|service)|fire\s+and\s+rescue)\b/g;
+
+function usEventSubjects(text: string): string[] {
+  const subjects = securitySubjects(text);
+  if (!subjects.includes('shooting') && /\b(?:shot|gunfire|shots fired|open(?:s|ed|ing)? fire)\b/.test(text)) subjects.push('shooting');
+  if (!subjects.includes('robbery') && /\b(?:home invasion|armed robbery|robbery|carjacking)\b/.test(text)) subjects.push('robbery');
+  const withoutNonFire = text.replace(US_NON_FIRE_EVENT_RE, ' ');
+  if (/\b(?:fire|blaze|flames|inferno|wildfire|brush fire|house fire)\b/.test(withoutNonFire)) subjects.push('fire');
+  if (/\b(?:explosion|blast|gas leak|hazmat|chemical spill|oil tank)\b/.test(text)) subjects.push('hazmat');
+  if (/\b(?:crash|collision|wreck|pileup|derailment|overturned|hit by|struck by)\b/.test(text)) subjects.push('crash');
+  return subjects;
+}
+
+const usTokens = (text: string): string[] =>
+  (text.match(/[a-z0-9]{3,}/g) ?? []).map(word => word.replace(/(?<=[^s])s$/, ''));
+
+// A venue type alone ("gas station", "high school") does not name a venue.
+const US_VENUE_TYPE_WORDS = new Set(usTokens(`
+  mall park plaza center school church store hotel motel bar club restaurant market bank shop station bridge tower complex neighborhood district
+  gas grocery convenience liquor high middle elementary
+`));
+
+// Stock headline words. Two stories that share only these have no event in common.
+const GENERIC_US_WORDS = new Set([...US_VENUE_TYPE_WORDS, ...usTokens(`
+  police officer officers deputy deputies sheriff trooper state patrol department fire crews firefighter firefighters official officials authorities
+  man woman men women person people victim suspect gunman driver child teen teenager boy girl adult resident residents family families
+  dead deadly died dies killed fatal fatality non hurt injured injuries wounded critical hospital hospitalized condition survive survives survived
+  after following during near around outside inside reported reports say says
+  investigate investigates investigated investigating investigation investigator respond responds responded responding
+  battle battles battled battling displace displaces displaced leave leaves leaving left
+  identify identifies identified release releases released detail details new another separate additional
+  multiple several involve involves involved involving apparent targeted mass
+  shooting shootings shot shots fired gunfire stabbing stabbed crash collision blaze wreck rollover semi double single
+  house home apartment building residence residential warehouse
+  monday tuesday wednesday thursday friday saturday sunday morning afternoon evening night overnight early late today yesterday
+  january february march april june july august september october november december year old month week day hour
+  arrested arrest charged custody sought search scene road street avenue highway county city town local news update
+  with from into onto over under about that this their there where when while been were have being
+  the and for his her our its one two three four five car vehicle
+`)]);
+
+const US_NON_SITE_WORDS = new Set(usTokens(`
+  scene hospital home house apartment building residence porch yard duty patrol foot hand gunpoint
+  large least risk standby lockdown border work intersection roadway
+  northbound southbound eastbound westbound block area side part
+  respond responds responded responding
+`));
+
+const US_SUBLOCATION_WORDS = new Set(usTokens(`
+  parking lot garage entrance exit lobby patio courtyard hallway roof rooftop basement floor wing sidewalk driveway ramp gate terminal concourse
+`));
+
+const US_GENERIC_SUBLOCATION_WORDS = new Set(usTokens(`
+  parking lot garage entrance exit lobby patio hallway roof rooftop basement floor wing sidewalk driveway ramp concourse
+`));
+
+const US_STREET_CANONICAL: ReadonlyMap<string, string> = new Map(Object.entries({
+  road: 'road',
+  street: 'street',
+  ave: 'avenue',
+  avenue: 'avenue',
+  highway: 'highway',
+  hwy: 'highway',
+  blvd: 'boulevard',
+  boulevard: 'boulevard',
+  drive: 'drive',
+  lane: 'lane',
+  way: 'way',
+  pkwy: 'parkway',
+  parkway: 'parkway',
+  freeway: 'freeway',
+  expressway: 'expressway',
+  interstate: 'interstate',
+}));
+
+const US_DIRECTIONS: ReadonlyMap<string, string> = new Map(Object.entries({
+  n: 'north', north: 'north', s: 'south', south: 'south', e: 'east', east: 'east', w: 'west', west: 'west',
+  ne: 'northeast', northeast: 'northeast', nw: 'northwest', northwest: 'northwest',
+  se: 'southeast', southeast: 'southeast', sw: 'southwest', southwest: 'southwest',
+}));
+
+const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body)\b)/g;
+const US_NEW_INFO_RE = /^new\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder)\s+(?:details?|info|information|updates?|video|footage|photos?|images?|reports?|findings?|evidence|leads?|charges?|timeline|statement|release)\b/;
+
+function usSeparateEventMarker(text: string): string {
+  for (const m of text.matchAll(US_SEPARATE_EVENT_RE)) {
+    if (m[1] === 'new' && US_NEW_INFO_RE.test(text.slice(m.index))) continue;
+    if (m[1] === 'second' || m[1] === '2nd') return '2';
+    if (m[1] === 'third' || m[1] === '3rd') return '3';
+    if (m[1] === 'fourth' || m[1] === '4th') return '4';
+    return 'other';
+  }
+  return '';
+}
+
+const US_CORRIDOR_RE = /\b(?:(?:interstate|i)[- ]?(\d+)|loop\s+(\d+)|(?:highway|hwy)\s+(\d+)|(?:state\s+route|sr)[- ]?(\d+)|us[- ]?(\d+)|route\s+(\d+))\b/g;
+const US_SITE_PREP_RE = /\b(?:at|near|outside|inside|along|on)\s+(?:the\s+|a\s+|an\s+)?/g;
+const US_SITE_BEFORE_EVENT_RE = /((?:[a-z0-9'-]+\s+){1,5})(?=(?:shooting|stabbing|fire|blaze|crash|robbery|explosion)\b)/g;
+const US_SITE_STOP_RE = /^(?:in|after|following|during|before|while|when|where|with|from|into|onto|leaving|leaves|left|kills|killed|injures|injured|sends|sent|prompts|prompted|causes|caused|closes|closed|shuts|blocks|blocked|near|at|on|for|to|by|as|is|was|are|were|has|have|had)$/;
+
+function usLocationTokens(location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } =
+    location.precision === 'locality' || location.precision === 'region' ? location.adminCodes : {};
+  return new Set(usTokens(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
+}
+
+interface UsNamedSiteSet {
+  readonly venues: Set<string>;
+  readonly corridors: Set<string>;
+}
+
+// A direction is optional in a headline, so only two different directions conflict.
+function usSameSite(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [aFirst = '', ...aRest] = a.split(' ');
+  const [bFirst = '', ...bRest] = b.split(' ');
+  const aDirected = US_DIRECTIONS.has(aFirst);
+  const bDirected = US_DIRECTIONS.has(bFirst);
+  if (aDirected && bDirected) return false;
+  return (aDirected ? aRest.join(' ') : a) === (bDirected ? bRest.join(' ') : b);
+}
+
+function usCorridorsMatch(a: string, b: string): boolean {
+  if (usSameSite(a, b)) return true;
+  // Generic "Highway N" / "Route N" (hwyN) can alias an explicit "US N" (usN) or "SR N" (srN),
+  // while explicit "US N" and "SR N" remain distinct route systems.
+  const ma = a.match(/^(hwy|us|sr)(\d+)$/);
+  const mb = b.match(/^(hwy|us|sr)(\d+)$/);
+  return Boolean(ma && mb && ma[2] === mb[2] && (ma[1] === 'hwy' || mb[1] === 'hwy'));
+}
+
+function usSitesConflict(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
+  if (a.venues.size > 0 && b.venues.size > 0 && ![...a.venues].some(v => [...b.venues].some(w => usSameSite(v, w)))) return true;
+  // One report can omit a cross street. Two reports that each name a road the
+  // other lacks describe different places, even on a shared main road.
+  const unmatched = (from: Set<string>, to: Set<string>) =>
+    [...from].some(c1 => ![...to].some(c2 => usCorridorsMatch(c1, c2)));
+  return unmatched(a.corridors, b.corridors) && unmatched(b.corridors, a.corridors);
+}
+
+function usSitesShare(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
+  return [...a.venues].some(v => [...b.venues].some(w => usSameSite(v, w))) ||
+    [...a.corridors].some(c1 => [...b.corridors].some(c2 => usCorridorsMatch(c1, c2)));
+}
+
+function usNamedSites(text: string, location: IncidentLocation): UsNamedSiteSet {
+  const place = usLocationTokens(location);
+  const venues = new Set<string>();
+  const corridors = new Set<string>();
+  for (const match of text.matchAll(US_CORRIDOR_RE)) {
+    if (match[1]) corridors.add(`i${match[1]}`);
+    else if (match[2]) corridors.add(`loop${match[2]}`);
+    else if (match[3]) corridors.add(`hwy${match[3]}`);
+    else if (match[4]) corridors.add(`sr${match[4]}`);
+    else if (match[5]) corridors.add(`us${match[5]}`);
+    else if (match[6]) corridors.add(`hwy${match[6]}`);
+  }
+  const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ').replace(/\b([nsew]|[ns][ew])\.\s/g, '$1 ');
+  const phraseIdentity = (words: readonly string[]): string[] => {
+    const phraseTokens: string[] = [];
+    let direction: string | undefined;
+    for (const raw of words) {
+      const heading = US_DIRECTIONS.get(raw);
+      if (heading) {
+        if (!place.has(heading)) direction ??= heading;
+        continue;
+      }
+      for (const word of usTokens(raw)) {
+        if (/^\d+$/.test(word) || place.has(word)) continue;
+        const streetWord = US_STREET_CANONICAL.get(word);
+        if (streetWord) {
+          phraseTokens.push(streetWord);
+          continue;
+        }
+        if (US_NON_SITE_WORDS.has(word)) continue;
+        if (GENERIC_US_WORDS.has(word) && !US_VENUE_TYPE_WORDS.has(word)) continue;
+        phraseTokens.push(word);
+      }
+    }
+    // Generic sublocations or bare road-type words alone do not identify a named site.
+    if (!phraseTokens.some(token =>
+      !US_VENUE_TYPE_WORDS.has(token) &&
+      !US_GENERIC_SUBLOCATION_WORDS.has(token) &&
+      !US_STREET_CANONICAL.has(token))) return [];
+    // Strip trailing sublocation descriptors (e.g. "Central Mall parking lot" -> "central mall")
+    // only after a named venue, so standalone venue names like "Courtyard" are preserved.
+    while (phraseTokens.length > 1 &&
+           US_SUBLOCATION_WORDS.has(phraseTokens[phraseTokens.length - 1]!) &&
+           phraseTokens.slice(0, -1).some(token => !US_VENUE_TYPE_WORDS.has(token))) {
+      phraseTokens.pop();
+    }
+    return direction ? [direction, ...phraseTokens] : phraseTokens;
+  };
+  for (const match of withoutCorridors.matchAll(US_SITE_PREP_RE)) {
+    const rest = withoutCorridors.slice(match.index + match[0].length);
+    const words = (rest.match(/^[a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4}/)?.[0] ?? '').split(/\s+/);
+    const stop = words.findIndex(word => !word || US_SITE_STOP_RE.test(word));
+    const tokens = phraseIdentity(stop < 0 ? words : words.slice(0, stop));
+    if (tokens.length === 0) continue;
+    const isStreetCorridor = tokens.length >= 2 && US_STREET_CANONICAL.has(tokens[tokens.length - 1]!);
+    (isStreetCorridor ? corridors : venues).add(tokens.join(' '));
+  }
+  // "Central Mall shooting" names the venue before the event. Require a venue type,
+  // since most words in this position describe the event ("road rage shooting").
+  for (const match of withoutCorridors.matchAll(US_SITE_BEFORE_EVENT_RE)) {
+    const words = match[1]!.trim().split(/\s+/);
+    const tokens = phraseIdentity(words.slice(words.map(word => US_SITE_STOP_RE.test(word)).lastIndexOf(true) + 1));
+    if (tokens.length > 0 && US_VENUE_TYPE_WORDS.has(tokens[tokens.length - 1]!)) venues.add(tokens.join(' '));
+  }
+  return { venues, corridors };
+}
+
+function usDistinctiveDetails(text: string, location: IncidentLocation): Set<string> {
+  const place = usLocationTokens(location);
+  return new Set(usTokens(text).filter(word => !GENERIC_US_WORDS.has(word) && !place.has(word)));
+}
+
+const US_AGE = '\\d{1,3}[- ]years?[- ]old';
+const US_PERSON = `(?:${US_AGE}(?: (?:man|woman|boy|girl|teen|suspect))?|(?:man|men|woman|women|boys?|girls?|teen|teenager|suspect)(?:, \\d{1,3},?)?)`;
+const US_SUSPECT_RE = new RegExp(`\\b${US_PERSON}(?:(?:, | and )${US_PERSON})*,? (?:(?:is|was|are|were) )?(?:arrested|charged|sought|wanted|accused|detained|in custody)\\b`, 'g');
+const US_STATED_FACTS: readonly (readonly (readonly [string, RegExp])[])[] = [
+  [
+    ['man', /\b(?:man|men|father|husband|grandfather)\b/],
+    ['woman', /\b(?:woman|women|mother|wife|grandmother)\b/],
+    ['boy', /\bboys?\b/],
+    ['girl', /\bgirls?\b/],
+  ],
+  [
+    ['motorcyclist', /\bmotorcyclists?\b/],
+    ['pedestrian', /\bpedestrians?\b/],
+    ['cyclist', /\b(?:bi)?cyclists?\b/],
+  ],
+  [
+    ['house', /\bhouse (?:fire|blaze)\b/],
+    ['apartment', /\bapartment (?:building |complex )?(?:fire|blaze)\b/],
+    ['warehouse', /\bwarehouse (?:fire|blaze)\b/],
+    ['vehicle', /\b(?:car|truck|vehicle) (?:fire|blaze)\b/],
+    ['brush', /\bbrush (?:fire|blaze)\b/],
+  ],
+];
+
+// Victim identity, age, road role and burning structure, as one set per kind.
+function usStatedFacts(text: string): readonly ReadonlySet<string>[] {
+  const withoutSuspects = text.replace(US_SUSPECT_RE, ' ');
+  return [
+    new Set([...withoutSuspects.matchAll(/\b(\d{1,3})[- ]years?[- ]old\b/g)].map(match => match[1]!)),
+    ...US_STATED_FACTS.map(kind => new Set(kind.filter(([, re]) => re.test(withoutSuspects)).map(([name]) => name))),
+  ];
+}
+
+interface UsEventEvidence {
+  readonly headlineKey: string;
+  readonly marker: string;
+  readonly sites: UsNamedSiteSet;
+  readonly subjects: readonly string[];
+  readonly facts: readonly ReadonlySet<string>[];
+  readonly details: ReadonlySet<string>;
+  readonly fatal: boolean;
+  readonly officerInvolved: boolean;
+}
+
+function usEventEvidence(report: RawIncidentReport, location: IncidentLocation): UsEventEvidence {
+  const title = normalizeIncidentText(report.title);
+  return {
+    headlineKey: incidentHeadlineKey(report.title, report.language),
+    marker: usSeparateEventMarker(title),
+    sites: usNamedSites(title, location),
+    subjects: usEventSubjects(title),
+    facts: usStatedFacts(title),
+    details: usDistinctiveDetails(title, location),
+    fatal: US_FATALITY_RE.test(title.replace(US_NO_FATALITY_RE, ' ')),
+    officerInvolved: US_OFFICER_INVOLVED_RE.test(title),
+  };
+}
+
+const disjoint = (a: Iterable<string>, b: Iterable<string>): boolean => {
+  const left = new Set(a);
+  const right = [...b];
+  return left.size > 0 && right.length > 0 && !right.some(value => left.has(value));
+};
+
+// A fact that either headline omits is compatible. Two stated facts that differ are not.
+function usEventsConflict(a: UsEventEvidence, b: UsEventEvidence): boolean {
+  if (a.headlineKey === b.headlineKey) return false;
+  return a.marker !== b.marker || a.marker === 'other' ||
+    usSitesConflict(a.sites, b.sites) ||
+    disjoint(a.subjects, b.subjects) ||
+    a.facts.some((fact, kind) => disjoint(fact, b.facts[kind]!));
+}
+
+function usEventsCorroborate(a: UsEventEvidence, b: UsEventEvidence): boolean {
+  if (a.headlineKey === b.headlineKey) return true;
+  const shared = a.subjects.filter(subject => b.subjects.includes(subject));
+  const sharedDetails = [...a.details].filter(word => b.details.has(word)).length;
+  if (sharedDetails >= 2) return true;
+  if (shared.some(subject => subject !== 'crash' && subject !== 'assault')) {
+    return usSitesShare(a.sites, b.sites) || (a.fatal && b.fatal) || (a.officerInvolved && b.officerInvolved);
+  }
+  return shared.includes('crash') && a.fatal && b.fatal;
+}
+
 function locationsCompatible(
   a: IncidentLocation,
   b: IncidentLocation,
@@ -372,9 +1020,21 @@ function locationsCompatible(
 ): boolean {
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
   if (a.precision === 'locality' && b.precision === 'locality') {
-    // Separate towns across the French border can be closer than the matching radius.
+    // Separate towns across borders or within a US metro (e.g. Glendale vs Phoenix)
+    // can be closer than the matching radius.
     if ((a.countryCode === 'FR') !== (b.countryCode === 'FR')) return false;
+    if ((a.countryCode === 'US') !== (b.countryCode === 'US')) return false;
     if (a.adminCodes.inseeCode && b.adminCodes.inseeCode && a.adminCodes.inseeCode !== b.adminCodes.inseeCode) return false;
+    if (a.countryCode === 'US' && b.countryCode === 'US') {
+      if (a.adminCodes.admin1 !== b.adminCodes.admin1 ||
+          normalizeIncidentText(a.label) !== normalizeIncidentText(b.label)) return false;
+    }
+  }
+  if (a.precision === 'region' && b.precision === 'region' &&
+      (a.countryCode === 'US' || b.countryCode === 'US')) {
+    if (a.countryCode !== b.countryCode) return false;
+    if (a.adminCodes.admin1 !== b.adminCodes.admin1 ||
+        normalizeIncidentText(a.label) !== normalizeIncidentText(b.label)) return false;
   }
   if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
@@ -441,6 +1101,7 @@ function toLineageEntry(report: RawIncidentReport, classified: ClassifiedReport)
       : {}),
     ...(report.url ? { originalUrl: report.url } : {}),
     publishedAt: report.publishedAt,
+    ...(report.firstPublishedAt !== undefined ? { firstPublishedAt: report.firstPublishedAt } : {}),
     ingestedAt: report.ingestedAt ?? report.publishedAt,
     reportKind: effectiveKind,
     isLowConfidenceSignal: classified.isLowConfidenceSignal,
@@ -727,6 +1388,14 @@ export class IncidentTracker {
     return current;
   }
 
+  private usSourceEvidence(inc: IncidentRecord, location: IncidentLocation): UsEventEvidence[] {
+    return inc.sources.flatMap(source => {
+      if (source.isLowConfidenceSignal || source.reportKind === 'denial') return [];
+      const prior = this.reportSnapshots.get(source.reportId);
+      return prior ? [usEventEvidence(prior, location)] : [];
+    });
+  }
+
   private findMatchingIncident(
     report: RawIncidentReport,
     classified: ClassifiedReport,
@@ -760,10 +1429,24 @@ export class IncidentTracker {
       classified.inclusion.included &&
       (classified.inclusion.reportKind === 'correction' || classified.inclusion.reportKind === 'denial');
 
+    const isFrScope = (location.precision === 'locality' && location.countryCode === 'FR')
+      || (location.precision === 'multi_area' && location.countryCodes.includes('FR'));
+    const frCrossClasses = isFrScope && !isCorrectionOrDenial && classified.lifecycleSignal === 'active'
+      ? (FR_CROSS_CLASS_PAIRS[classified.incidentClass] ?? [])
+      : [];
     const pools =
       classified.incidentClass === 'unknown'
         ? [this.activeIncidentIds]
-        : [this.activeByClass.get(classified.incidentClass), this.activeByClass.get('unknown')];
+        : [
+            this.activeByClass.get(classified.incidentClass),
+            this.activeByClass.get('unknown'),
+            ...frCrossClasses.map(cls => this.activeByClass.get(cls)),
+          ];
+
+    const isUsLocalReport = classified.authority === 'local_media' &&
+      (location.precision === 'locality' || location.precision === 'region') && location.countryCode === 'US';
+    const usEvidence = isUsLocalReport && !isCorrectionOrDenial && !classified.isLowConfidenceSignal
+      ? usEventEvidence(report, location) : undefined;
 
     const candidates: IncidentRecord[] = [];
     for (const pool of pools) {
@@ -794,33 +1477,90 @@ export class IncidentTracker {
 
         if (!locationsCompatible(inc.location, location, isCorrectionOrDenial)) continue;
 
-        if (!isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
-            ((location.precision === 'locality' && location.countryCode === 'FR' && inc.location.precision === 'locality') ||
-             (location.precision === 'multi_area' && inc.location.precision === 'multi_area' &&
-              location.countryCodes.includes('FR') && inc.location.countryCodes.includes('FR'))) &&
-            !classified.isLowConfidenceSignal &&
-            !inc.sources.every(source => source.isLowConfidenceSignal)) {
+        const isCrossClass = classified.incidentClass !== inc.incidentClass
+          && classified.incidentClass !== 'unknown'
+          && inc.incidentClass !== 'unknown';
+        const isFrEventCheckPair =
+          !isCorrectionOrDenial && classified.lifecycleSignal === 'active' &&
+          ((location.precision === 'locality' && location.countryCode === 'FR' && inc.location.precision === 'locality') ||
+           (location.precision === 'region' && location.countryCode === 'FR' && inc.location.precision === 'region') ||
+           (location.precision === 'multi_area' && inc.location.precision === 'multi_area' &&
+            location.countryCodes.includes('FR') && inc.location.countryCodes.includes('FR'))) &&
+          !classified.isLowConfidenceSignal &&
+          !inc.sources.every(source => source.isLowConfidenceSignal);
+        // Cross-class candidates admitted from FR cross-class pools must pass French event checks.
+        if (isCrossClass && !isFrEventCheckPair) continue;
+
+        if (isFrEventCheckPair) {
+          const title = normalizeIncidentText(report.title);
+          const incomingDistricts = frDistrictNumbers(title);
+          const incomingOrdinal = frEventOrdinal(title);
+          const supportingPriors = inc.sources.flatMap(source => {
+            if (source.isLowConfidenceSignal || source.reportKind === 'denial') return [];
+            const prior = this.reportSnapshots.get(source.reportId);
+            return prior ? [prior] : [];
+          });
+          // Conflicting explicit districts or ordinal separate-event markers never merge.
+          if (incomingDistricts.size > 0 && supportingPriors.some(prior => {
+            const priorDistricts = frDistrictNumbers(normalizeIncidentText(prior.title));
+            return priorDistricts.size > 0 && ![...incomingDistricts].some(d => priorDistricts.has(d));
+          })) continue;
+          if (supportingPriors.some(prior =>
+            frEventOrdinal(normalizeIncidentText(prior.title)) !== incomingOrdinal)) continue;
+
+          const isFrRegionalPair =
+            location.precision === 'region' ||
+            inc.location.precision === 'region' ||
+            (location.precision === 'multi_area' && location.areas.some(area => area.precision === 'region')) ||
+            (inc.location.precision === 'multi_area' && inc.location.areas.some(area => area.precision === 'region'));
+
           if (classified.incidentClass === 'unknown' || inc.incidentClass === 'unknown' ||
-              classified.incidentClass === 'security_threat') {
+              classified.incidentClass === 'security_threat' || inc.incidentClass === 'security_threat' ||
+              isCrossClass ||
+              isFrRegionalPair) {
             // Time and overlapping places alone cannot establish corroboration. A supporting
             // report can connect subjects omitted from the canonical headline.
-            const title = normalizeIncidentText(report.title);
             const incoming = reportSubjects(title, report.summary);
-            if (!inc.sources.some(source => {
-              if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
-              const prior = this.reportSnapshots.get(source.reportId);
-              if (!prior) return false;
+            // Disjoint non-empty violence subjects or incompatible event causes across the incident never merge.
+            const incSubjects = new Set(supportingPriors.flatMap(prior =>
+              reportSubjects(normalizeIncidentText(prior.title), prior.summary)));
+            if (incoming.length > 0 && incSubjects.size > 0
+              && !incoming.some(subject => incSubjects.has(subject))) continue;
+            if (supportingPriors.some(prior => frEventsConflict(report, prior, location))) continue;
+
+            if (!supportingPriors.some(prior => {
               const priorTitle = normalizeIncidentText(prior.title);
               if (priorTitle === title) return true;
               const existing = reportSubjects(priorTitle, prior.summary);
               if (incoming.length && existing.length) {
+                if ((isCrossClass || isFrRegionalPair) && !frEventsCorroborateByDetails(report, prior, location)) return false;
                 const shared = existing.filter(subject => incoming.includes(subject));
                 return shared.some(subject => subject !== 'assault') ||
                   (shared.length > 0 && sharesAssaultDetail(report, prior, location));
               }
+              if (frEventsCorroborateByDetails(report, prior, location)) return true;
               return report.occurredAt != null && report.occurredAt === prior.occurredAt &&
                 classified.impact.disruptedServices.some(service => inc.impact.disruptedServices.includes(service));
             })) continue;
+          }
+        }
+        if (isUsLocalReport) {
+          // Never merge US local-media articles into official records or
+          // externalEventKey-pinned stories (such as CBS), whatever their location precision.
+          if (inc.sources.some(source =>
+            source.authority !== 'local_media' ||
+            Boolean(this.reportSnapshots.get(source.reportId)?.externalEventKey))) continue;
+          if (usEvidence && !inc.sources.every(source => source.isLowConfidenceSignal)) {
+            if (gap > US_LOCAL_MATCH_WINDOW_MS) continue;
+            // Keep two active stories from the same station separate; distinct stations
+            // sharing a broadcast group still merge and collapse in computeCorroboration.
+            if (classified.lifecycleSignal === 'active' &&
+                inc.sources.some(source => source.source === report.source)) continue;
+            // One supporting source is enough, but a conflict with any source is decisive.
+            // Otherwise a report naming two events would chain them together.
+            const priors = this.usSourceEvidence(inc, location);
+            if (priors.some(prior => usEventsConflict(usEvidence, prior)) ||
+                !priors.some(prior => usEventsCorroborate(usEvidence, prior))) continue;
           }
         }
         if (!isCorrectionOrDenial) {
@@ -877,6 +1617,12 @@ export class IncidentTracker {
       if (narrowed.length > 1) return { ambiguous: true };
       if (narrowed.length === 0) return {};
       return { match: narrowed[0] };
+    }
+    if (usEvidence && candidates.length > 1) {
+      // A generic story can fit several events. Only a copy or a named site settles which.
+      const settled = candidates.filter(inc => this.usSourceEvidence(inc, location).some(prior =>
+        prior.headlineKey === usEvidence.headlineKey || usSitesShare(prior.sites, usEvidence.sites)));
+      return settled.length === 1 ? { match: settled[0] } : {};
     }
     candidates.sort((a, b) => a.id.localeCompare(b.id));
     // IDs are hashes. Prefer the shooting in the named district over their order.
@@ -1226,6 +1972,7 @@ export class IncidentTracker {
   ingestBatch(reports: readonly RawIncidentReport[]): readonly IngestResult[] {
     // Pick the same first report on replay, while returning results in caller order.
     const ordered = reports.map((report, index) => ({ report, index })).sort(({ report: a }, { report: b }) =>
+      matchTime(a) - matchTime(b) ||
       a.publishedAt - b.publishedAt ||
       (a.ingestedAt ?? a.publishedAt) - (b.ingestedAt ?? b.publishedAt) ||
       a.reportId.localeCompare(b.reportId),
